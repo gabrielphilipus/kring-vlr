@@ -13,6 +13,11 @@ contextBridge.exposeInMainWorld('kringAPI', {
   startVodAnalysis: (videoPath, options) =>
     ipcRenderer.invoke('vod:start-analysis', { videoPath, ...options }),
   cancelVodAnalysis: () => ipcRenderer.invoke('vod:cancel-analysis'),
+  checkRiotStatus: (options = {}) => ipcRenderer.invoke('riot:status', options),
+  listRiotCustomMatches: (options = {}) =>
+    ipcRenderer.invoke('riot:list-custom-matches', options),
+  fetchRiotMatchDetails: (matchId, options = {}) =>
+    ipcRenderer.invoke('riot:fetch-match-details', { matchId, ...options }),
   onVodProgress: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('vod:progress', handler);

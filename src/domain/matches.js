@@ -1,9 +1,87 @@
 import { MATCH_TYPES, REVIEW_NOTE_TAGS } from '../constants/game.js';
 import { formatSeconds, parseTimeToSeconds } from '../utils/formatters.js';
-import { stripUtf8Bom, uid } from '../utils/string.js';
+import { cleanNick, stripUtf8Bom, uid } from '../utils/string.js';
 import { normalizeSide } from './stats.js';
 
 export const MATCH_SCHEMA_VERSION = 'kring-match-v1';
+export const MATCH_SOURCES = ['riot_local_api', 'video_cv', 'manual'];
+
+/**
+ * Normaliza a origem da partida ('riot_local_api', 'video_cv' ou 'manual').
+ *
+ * @param {string} value
+ * @param {Object|null} analysisData
+ * @returns {'riot_local_api'|'video_cv'|'manual'}
+ */
+export function normalizeMatchSource(value, analysisData = null) {
+  const cleaned = String(value || '').trim().toLowerCase();
+  if (cleaned === 'riot_local_api') return 'riot_local_api';
+  if (cleaned === 'video_cv') return 'video_cv';
+  if (cleaned === 'manual') return 'manual';
+
+  if (analysisData && typeof analysisData === 'object') {
+    if (analysisData.source === 'riot_local_api' || analysisData.riot_match_id) {
+      return 'riot_local_api';
+    }
+    if (
+      analysisData.source === 'video_cv' ||
+      Array.isArray(analysisData.rounds) ||
+      Array.isArray(analysisData.all_kills)
+    ) {
+      return 'video_cv';
+    }
+  }
+
+  return 'manual';
+}
+
+/**
+ * Extrai o riotMatchId canônico de um objeto de partida, VOD ou payload de análise.
+ *
+ * @param {Object|null|undefined} item
+ * @returns {string}
+ */
+export function getMatchRiotId(item) {
+  if (!item || typeof item !== 'object') return '';
+  return String(
+    item.riotMatchId ||
+      item.riot_match_id ||
+      item.analysisData?.riot_match_id ||
+      item.match?.riotMatchId ||
+      item.match?.riot_match_id ||
+      item.match?.analysisData?.riot_match_id ||
+      ''
+  ).trim();
+}
+
+/**
+ * Procura partida duplicada na biblioteca pelo riotMatchId (insensível a maiúsculas).
+ * Nunca retorna falso positivo para partidas sem riotMatchId (vídeo/manual).
+ *
+ * @param {Array} vods
+ * @param {string|Object} candidate
+ * @returns {Object|null}
+ */
+export function findDuplicateRiotMatch(vods = [], candidate = null) {
+  if (!Array.isArray(vods) || !vods.length || !candidate) return null;
+  const targetId =
+    typeof candidate === 'string'
+      ? candidate.trim()
+      : getMatchRiotId(candidate);
+  if (!targetId) return null;
+
+  const targetLower = targetId.toLowerCase();
+  return (
+    vods.find((v) => {
+      const existingId = getMatchRiotId(v);
+      return existingId && existingId.toLowerCase() === targetLower;
+    }) || null
+  );
+}
+
+export function isDuplicateRiotMatch(vods = [], candidate = null) {
+  return Boolean(findDuplicateRiotMatch(vods, candidate));
+}
 
 /**
  * Normaliza o tipo de partida para um dos valores canônicos de MATCH_TYPES.
@@ -319,6 +397,27 @@ export function normalizeReviewNotes(rawNotes = []) {
         tag,
         text: String(n.text).trim(),
         createdAt: n.createdAt || new Date().toISOString(),
+        ...(n.boardSnapshot && typeof n.boardSnapshot === 'object'
+          ? {
+              boardSnapshot: {
+                map:
+                  typeof n.boardSnapshot.map === 'string'
+                    ? n.boardSnapshot.map.trim()
+                    : '',
+                round:
+                  Number.isFinite(Number(n.boardSnapshot.round)) &&
+                  Number(n.boardSnapshot.round) > 0
+                    ? Math.floor(Number(n.boardSnapshot.round))
+                    : 0,
+                strokes: Array.isArray(n.boardSnapshot.strokes)
+                  ? n.boardSnapshot.strokes.slice(0, 150)
+                  : [],
+                tokens: Array.isArray(n.boardSnapshot.tokens)
+                  ? n.boardSnapshot.tokens.slice(0, 30)
+                  : [],
+              },
+            }
+          : {}),
       };
     })
     .sort((a, b) => a.timestampSec - b.timestampSec);
@@ -345,6 +444,8 @@ export function createMatchExportPayload(vod) {
     version: 1,
     exportedAt: new Date().toISOString(),
     match: {
+      source: normalizeMatchSource(vod.source, vod.analysisData),
+      riotMatchId: getMatchRiotId(vod) || null,
       title: (vod.title || '').trim(),
       map: (vod.map || '').trim(),
       agent: (vod.agent || '').trim(),
@@ -441,10 +542,20 @@ export function validateAndParseMatchJson(rawText) {
  * @param {Object} matchData Objeto de partida validado.
  * @returns {Object} Registro de VOD pronto para ser inserido em data.vods.
  */
-export function createMatchImportRecord(matchData) {
+export function createMatchImportRecord(matchData, options = {}) {
   if (!matchData || typeof matchData !== 'object') {
     throw new Error('Dados de partida inválidos para importação.');
   }
+
+  const catalogs = options?.catalogs || {};
+  const mapName = (matchData.map || '').trim();
+  const agentName = (matchData.agent || '').trim();
+  const resolvedMapId =
+    matchData.mapId || resolveCatalogItemId(catalogs.maps, mapName) || null;
+  const resolvedAgentId =
+    matchData.agentId ||
+    resolveCatalogItemId(catalogs.agents, agentName) ||
+    null;
 
   const tacticalSummary =
     matchData.tacticalSummary ||
@@ -460,13 +571,18 @@ export function createMatchImportRecord(matchData) {
     };
   }
 
+  const riotMatchId = getMatchRiotId({ ...matchData, analysisData }) || null;
+  const source = normalizeMatchSource(matchData.source, analysisData);
+
   return {
     id: uid(),
-    title: (matchData.title || `Partida importada - ${matchData.map || 'Valorant'}`).trim(),
-    map: (matchData.map || '').trim(),
-    agent: (matchData.agent || '').trim(),
-    mapId: matchData.mapId || null,
-    agentId: matchData.agentId || null,
+    source,
+    riotMatchId,
+    title: (matchData.title || `Partida importada - ${mapName || 'Valorant'}`).trim(),
+    map: mapName,
+    agent: agentName,
+    mapId: resolvedMapId,
+    agentId: resolvedAgentId,
     date: (matchData.date || new Date().toISOString().split('T')[0]).trim(),
     result: matchData.result || 'Vitória',
     matchType: normalizeMatchType(matchData.matchType),
@@ -502,4 +618,181 @@ export function getMatchExportFilename(vod) {
     .replace(/[^a-z0-9_-]/g, '-');
   const dateStr = vod?.date || new Date().toISOString().split('T')[0];
   return `kring-match-${mapSlug}-${dateStr}.json`;
+}
+
+function resolveCatalogItemId(list, name) {
+  if (!Array.isArray(list) || !name) return null;
+  const normTarget = cleanNick(name);
+  const exact = list.find((item) => cleanNick(item?.name) === normTarget);
+  return exact?.id || null;
+}
+
+/**
+ * Converte um payload normalizado da API Local da Riot (`analysisData`)
+ * em um registro completo pronto para inserção em `data.vods`.
+ *
+ * @param {Object} analysisData
+ * @param {Object} [options]
+ * @returns {Object}
+ */
+export function createMatchRecordFromRiotAnalysis(analysisData, options = {}) {
+  if (!analysisData || typeof analysisData !== 'object') {
+    throw new Error('Dados da partida da Riot inválidos.');
+  }
+
+  const roundsWon = Number.isFinite(Number(analysisData.final_score?.friendly))
+    ? Number(analysisData.final_score.friendly)
+    : 0;
+  const roundsLost = Number.isFinite(Number(analysisData.final_score?.enemy))
+    ? Number(analysisData.final_score.enemy)
+    : 0;
+
+  const result =
+    options.result ||
+    (roundsWon > roundsLost
+      ? 'Vitória'
+      : roundsWon < roundsLost
+        ? 'Derrota'
+        : 'Empate');
+
+  const statsEntries = Object.values(analysisData.players_stats || {}).filter(
+    (s) => s && typeof s === 'object'
+  );
+  const friendlyStats = statsEntries.filter((s) => s.team === 'friendly');
+
+  const userPuuid = String(options.userPuuid || '').trim();
+  const focalPlayer =
+    (userPuuid && friendlyStats.find((s) => s.puuid === userPuuid)) ||
+    friendlyStats.slice().sort((a, b) => (b.kills || 0) - (a.kills || 0))[0] ||
+    null;
+
+  const mapName = String(options.map || analysisData.map || '').trim();
+  const agentName = String(options.agent || focalPlayer?.agent || '').trim();
+  const catalogs = options.catalogs || {};
+  const mapId =
+    options.mapId || resolveCatalogItemId(catalogs.maps, mapName) || null;
+  const agentId =
+    options.agentId || resolveCatalogItemId(catalogs.agents, agentName) || null;
+
+  const openingDuels = [];
+  (Array.isArray(analysisData.rounds) ? analysisData.rounds : []).forEach((r) => {
+    const fk = (Array.isArray(r?.kills) ? r.kills : []).find((k) => k?.first_kill);
+    if (fk) {
+      openingDuels.push({
+        round: String(r.round_number),
+        time: String(fk.time || '').trim(),
+        event: fk.killer_team === 'friendly' ? 'First Kill' : 'First Death',
+        player: String(
+          fk.killer_team === 'friendly' ? fk.killer || '' : fk.victim || ''
+        ).trim(),
+      });
+    }
+  });
+
+  const dateStr =
+    String(options.date || analysisData.date || '').trim() ||
+    new Date().toISOString().split('T')[0];
+  const opponent = String(options.opponent || '').trim();
+  const matchType = normalizeMatchType(options.matchType || 'Scrim') || 'Scrim';
+  const defaultTitle = opponent
+    ? `Scrim vs ${opponent} — ${mapName || 'Valorant'}`
+    : `Scrim ${mapName || 'Valorant'} (${roundsWon}×${roundsLost})`;
+
+  const localVideoPath = String(options.localVideoPath || '').trim();
+  const localVideoName =
+    String(options.localVideoName || '').trim() ||
+    (localVideoPath ? localVideoPath.split(/[/\\]/).pop() : '');
+
+  const riotMatchId = getMatchRiotId(analysisData) || null;
+  const enrichedAnalysis = {
+    ...analysisData,
+    source: 'riot_local_api',
+  };
+
+  return {
+    id: uid(),
+    source: 'riot_local_api',
+    riotMatchId,
+    title: String(options.title || '').trim() || defaultTitle,
+    map: mapName,
+    mapId,
+    agent: agentName,
+    agentId,
+    date: dateStr,
+    result,
+    matchType,
+    opponent,
+    startingSide:
+      normalizeSide(options.startingSide || analysisData.starting_side) || '',
+    roundsWon,
+    roundsLost,
+    kills: Math.max(0, Number(focalPlayer?.kills) || 0),
+    deaths: Math.max(0, Number(focalPlayer?.deaths) || 0),
+    assists: Math.max(0, Number(focalPlayer?.assists) || 0),
+    openingDuels,
+    roundResults: { Ataque: {}, Defesa: {} },
+    notes: String(options.notes || '').trim(),
+    reviewNotes: [],
+    gamePlan: String(options.gamePlan || '').trim(),
+    gameplanId: options.gameplanId || null,
+    link: '',
+    localVideoPath,
+    localVideoName,
+    tacticalSummary: enrichedAnalysis.tactical_summary || null,
+    analysisData: enrichedAnalysis,
+    importedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Prepara e valida deduplicação por `riotMatchId` tanto para importações diretas
+ * da API Local quanto para arquivos `.json` (`kring-match-v1`).
+ *
+ * @param {Array} vods
+ * @param {Object} rawInput - Objeto de análise Riot ou objeto de partida validado
+ * @param {Object} [options]
+ * @param {boolean} [options.allowDuplicate=false]
+ * @param {Object} [options.sourceOptions]
+ * @returns {{ ok: boolean, isDuplicate: boolean, duplicate: Object|null, riotMatchId: string, record: Object|null }}
+ */
+export function dedupeOrPrepareMatchImport(
+  vods = [],
+  rawInput,
+  { allowDuplicate = false, sourceOptions = {} } = {}
+) {
+  if (!rawInput || typeof rawInput !== 'object') {
+    throw new Error('Dados inválidos para importação da partida.');
+  }
+
+  const isDirectRiotPayload =
+    !rawInput.analysisData &&
+    (rawInput.source === 'riot_local_api' || Boolean(rawInput.riot_match_id)) &&
+    typeof rawInput.players_stats === 'object';
+
+  const record = isDirectRiotPayload
+    ? createMatchRecordFromRiotAnalysis(rawInput, sourceOptions)
+    : createMatchImportRecord(rawInput, sourceOptions);
+
+  const riotMatchId = getMatchRiotId(record);
+  const duplicate = riotMatchId
+    ? findDuplicateRiotMatch(vods, riotMatchId)
+    : null;
+
+  if (duplicate && !allowDuplicate) {
+    return {
+      ok: false,
+      isDuplicate: true,
+      duplicate,
+      riotMatchId,
+      record: null,
+    };
+  }
+
+  return {
+    ok: true,
+    isDuplicate: false,
+    duplicate: null,
+    riotMatchId,
+    record,
+  };
 }

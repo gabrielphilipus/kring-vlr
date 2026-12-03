@@ -6,6 +6,7 @@ import { MetricCard } from './components/common/MetricCard.jsx';
 import { Modal } from './components/common/Modal.jsx';
 import { ResultBadge } from './components/common/ResultBadge.jsx';
 import { InteractiveVodReviewModal } from './components/vod/InteractiveVodReviewModal.jsx';
+import { RiotImportModal } from './components/vod/RiotImportModal.jsx';
 import { useAppData } from './hooks/useAppData.js';
 import { CatalogManager } from './pages/Catalog/CatalogManager.jsx';
 import { StatsPage } from './pages/Stats/StatsPage.jsx';
@@ -39,12 +40,14 @@ import {
   FileVideo2,
   Filter,
   FolderOpen,
+  Link2,
   Map as MapIcon,
   Maximize2,
   Moon,
   Pencil,
   Play,
   Plus,
+  Radio,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -82,9 +85,10 @@ import {
   addManualKill,
   applyKillCorrection,
   createMatchExportPayload,
+  dedupeOrPrepareMatchImport,
   validateAndParseMatchJson,
-  createMatchImportRecord,
   getMatchExportFilename,
+  normalizeMatchSource,
   normalizeMatchType,
   removeKillEvent,
 } from './domain/matches.js';
@@ -96,6 +100,7 @@ function App() {
   });
   const [view, setView] = useState('dashboard');
   const [modal, setModal] = useState(null);
+  const [riotImportOpen, setRiotImportOpen] = useState(false);
   const [clearVodsModal, setClearVodsModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({});
@@ -115,7 +120,7 @@ function App() {
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const manualUpdateCheckRef = useRef(false);
   const [appVersion, setAppVersion] = useState(
-    typeof __APP_VERSION__ !== 'undefined' ? `v${__APP_VERSION__}` : 'v1.2.2'
+    typeof __APP_VERSION__ !== 'undefined' ? `v${__APP_VERSION__}` : 'v1.3.0'
   );
   const imageInputRef = useRef(null);
 
@@ -1311,6 +1316,35 @@ function App() {
     );
   };
 
+  const handleSaveBoardTactic = (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const mapName = (payload.map || '').trim();
+    if (!mapName) {
+      setToast('Defina o mapa antes de salvar em Táticas.');
+      return;
+    }
+    const record = {
+      id: uid(),
+      title: (payload.title || `Board Tático · ${mapName}`).trim(),
+      map: mapName,
+      mapId:
+        data.maps.find(
+          (item) => item.name.toLowerCase() === mapName.toLowerCase()
+        )?.id || null,
+      category: payload.category || 'Execução',
+      side: payload.side || 'Ambos',
+      description: (payload.description || '').trim(),
+      imageData: payload.imageData || payload.image || '',
+      boardSnapshot: payload.boardSnapshot || null,
+      link: '',
+    };
+    setData((previous) => ({
+      ...previous,
+      tactics: [record, ...previous.tactics],
+    }));
+    setToast('Rascunho salvo em Táticas!');
+  };
+
   const handleUpdateVodKill = (vodId, killRef, updates) => {
     setData((previous) => ({
       ...previous,
@@ -1410,8 +1444,32 @@ function App() {
     try {
       const text = await file.text();
       const parsedMatch = validateAndParseMatchJson(text);
-      const record = createMatchImportRecord(parsedMatch);
+      const importOptions = {
+        sourceOptions: {
+          catalogs: { maps: data.maps, agents: data.agents },
+        },
+      };
+      let prepared = dedupeOrPrepareMatchImport(
+        data.vods,
+        parsedMatch,
+        importOptions
+      );
+      if (!prepared.ok && prepared.isDuplicate) {
+        const existingTitle = prepared.duplicate?.title || prepared.riotMatchId;
+        const confirmed = window.confirm(
+          `Esta partida (${existingTitle}) já existe na biblioteca com o mesmo ID da Riot. Deseja importar uma nova cópia mesmo assim?`
+        );
+        if (!confirmed) {
+          setToast('Importação cancelada (partida duplicada).');
+          return;
+        }
+        prepared = dedupeOrPrepareMatchImport(data.vods, parsedMatch, {
+          ...importOptions,
+          allowDuplicate: true,
+        });
+      }
 
+      const record = prepared.record;
       setData((previous) => ({
         ...previous,
         vods: [record, ...previous.vods],
@@ -1422,8 +1480,46 @@ function App() {
       );
     } catch (err) {
       setToast(
-        err.message || 'Arquivo inválido. Selecione um JSON de partida do Kring VLR.'
+        err.message ||
+          'Arquivo inválido. Selecione um JSON de partida do Kring VLR.'
       );
+    }
+  };
+
+  const handleImportRiotRecord = (record) => {
+    setData((previous) => ({
+      ...previous,
+      vods: [record, ...previous.vods],
+    }));
+    setRiotImportOpen(false);
+    setToast(`Partida "${record.title}" importada via API da Riot!`);
+  };
+
+  const handleLinkLocalVideo = async (vodId) => {
+    if (!window.kringAPI?.selectVideoFile) {
+      setToast('Seleção de vídeo local disponível apenas no aplicativo desktop.');
+      return;
+    }
+    try {
+      const selectedPath = await window.kringAPI.selectVideoFile();
+      if (!selectedPath) return;
+      const fileName = selectedPath.split(/[/\\]/).pop() || selectedPath;
+      setData((previous) => ({
+        ...previous,
+        vods: previous.vods.map((v) =>
+          v.id === vodId
+            ? { ...v, localVideoPath: selectedPath, localVideoName: fileName }
+            : v
+        ),
+      }));
+      setReviewVod((prev) =>
+        prev && prev.id === vodId
+          ? { ...prev, localVideoPath: selectedPath, localVideoName: fileName }
+          : prev
+      );
+      setToast(`Vídeo "${fileName}" vinculado à partida!`);
+    } catch {
+      setToast('Não foi possível vincular o vídeo local.');
     }
   };
 
@@ -1967,6 +2063,14 @@ function App() {
                   <button
                     type="button"
                     className="button button-secondary"
+                    onClick={() => setRiotImportOpen(true)}
+                    title="Importar partida personalizada concluída diretamente do Riot Client / Valorant"
+                  >
+                    <Radio size={16} /> Importar via Riot Client
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
                     onClick={() => matchFileInputRef.current?.click()}
                     title="Importar partida ou scrim compartilhada por outro jogador (.json)"
                   >
@@ -2075,6 +2179,7 @@ function App() {
                       onReview={() => setReviewVod(vod)}
                       onCopyDiscord={handleCopyDiscordReport}
                       onExportMatch={handleExportMatch}
+                      onLinkVideo={() => handleLinkLocalVideo(vod.id)}
                     />
                   ))}
                 </div>
@@ -3792,17 +3897,32 @@ function App() {
         </Modal>
       )}
 
+      {riotImportOpen && (
+        <RiotImportModal
+          existingVods={data.vods}
+          catalogs={{ maps: data.maps, agents: data.agents }}
+          defaultAllyRoster={appSettings?.defaultAllyRoster || []}
+          onImportRecord={handleImportRiotRecord}
+          onClose={() => setRiotImportOpen(false)}
+          onOpenVideoModal={() => openCreate('vod')}
+          onToast={setToast}
+        />
+      )}
+
       {reviewVod && (
         <InteractiveVodReviewModal
           vod={reviewVod}
           onClose={() => setReviewVod(null)}
           onToast={setToast}
           onExportMatch={handleExportMatch}
+          onLinkVideo={handleLinkLocalVideo}
           onUpdateStartingSide={handleUpdateVodStartingSide}
           onUpdateReviewNotes={handleUpdateVodReviewNotes}
           onUpdateKill={handleUpdateVodKill}
           onAddKill={handleAddVodKill}
           onDeleteKill={handleDeleteVodKill}
+          agents={data.agents}
+          onSaveTactic={handleSaveBoardTactic}
         />
       )}
 
@@ -5142,8 +5262,10 @@ function VodCard({
   onReview,
   onCopyDiscord,
   onExportMatch,
+  onLinkVideo,
 }) {
   const duels = Array.isArray(vod.openingDuels) ? vod.openingDuels : [];
+  const matchSource = normalizeMatchSource(vod.source, vod.analysisData);
   return (
     <article className="vod-card">
       <div className="vod-card-symbol">
@@ -5153,6 +5275,22 @@ function VodCard({
         <div className="vod-card-title-row">
           <h3>{vod.title}</h3>
           <div className="vod-card-badges">
+            {matchSource === 'riot_local_api' && (
+              <span
+                className="vod-source-pill api"
+                title="Dados extraídos com precisão da API Local do Riot Client"
+              >
+                API Riot
+              </span>
+            )}
+            {matchSource === 'video_cv' && (
+              <span
+                className="vod-source-pill video"
+                title="Dados extraídos via Visão Computacional (Vídeo/OCR)"
+              >
+                Vídeo OCR
+              </span>
+            )}
             {vod.matchType && (
               <span className="vod-type-pill">{vod.matchType}</span>
             )}
@@ -5217,6 +5355,18 @@ function VodCard({
               <Play size={14} /> Review do Treino
             </button>
           )}
+          {!vod.localVideoPath &&
+            matchSource === 'riot_local_api' &&
+            onLinkVideo && (
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                onClick={onLinkVideo}
+                title="Vincular gravação local (.mp4/.mkv) para sincronizar o player nesta review"
+              >
+                <Link2 size={14} /> Vincular vídeo
+              </button>
+            )}
           {onExportMatch && (
             <button
               type="button"

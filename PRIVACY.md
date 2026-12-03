@@ -1,6 +1,6 @@
 # Privacy & Code Signing Policy — Kring VLR
 
-*Last updated: November 25, 2026*
+*Last updated: December 3, 2026*
 
 ## 1. Data & Privacy Policy
 
@@ -15,9 +15,10 @@
 All user-created data (VOD library metadata, lineups, tactics, gameplans, training plans, and preferences) is stored locally on your machine under your Windows user profile (`%APPDATA%\kring-vlr\kring-vlr-data.json` and local rotation backups). You can export, import, or delete your local library at any time inside the app.
 
 ### Network Connections
-Kring VLR only makes outbound HTTPS requests when:
+Kring VLR only makes outbound/local network requests when:
 1. Checking for or downloading official application updates from **GitHub Releases** (`https://github.com/gabrielphilipus/kring-vlr/releases`) via `electron-updater` (on startup or when you click the **Atualizar** button).
-2. Opening an external URL explicitly clicked by the user (such as a YouTube VOD link you added to your library).
+2. Importing completed custom matches on user demand via the local Riot Client `lockfile` (tokens remain strictly in memory and are never logged or persisted to disk) and official Valorant API version/map metadata (`valorant-api.com` / `media.valorant-api.com`).
+3. Opening an external URL explicitly clicked by the user (such as a YouTube VOD link you added to your library).
 
 ---
 
@@ -32,5 +33,5 @@ Kring VLR only makes outbound HTTPS requests when:
 ## Resumo em Português
 
 - **100% Offline e Privado:** Vídeos, abates, estatísticas, anotações e táticos são processados e salvos exclusivamente no seu PC (`%APPDATA%\kring-vlr`). Nenhuma telemetria ou arquivo de treino é enviado para fora.
-- **Conexões de Rede:** Apenas consulta/download de atualizações oficiais no **GitHub Releases** (`electron-updater`) e links externos abertos manualmente por você.
+- **Conexões de Rede:** Apenas consulta/download de atualizações oficiais no **GitHub Releases** (`electron-updater`), importação sob demanda de partidas concluídas via `lockfile` local do Riot Client (sem gravar tokens em disco) / ativos públicos de minimapa (`valorant-api.com`), e links externos abertos manualmente por você.
 - **Integridade das Releases:** Os instaladores oficiais de release são gerados via GitHub Actions a partir deste repositório público e mantidos exclusivamente por `gabrielphilipus`.

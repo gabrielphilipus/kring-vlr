@@ -674,65 +674,93 @@ export function StatsPage({ vods, gameplans = [], onToast }) {
           {(tacticalStats.players.length > 0 ||
             tacticalStats.byMap.length > 0) && (
             <div className="tactical-agg-tables">
-              {tacticalStats.players.length > 0 && (
-                <div className="panel cross-panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Desempenho Tático por Jogador</h2>
-                      <p>
-                        Médias consolidadas dos aliados nas scrims analisadas.
-                      </p>
+              {tacticalStats.players.length > 0 && (() => {
+                const hasTacticalApiMetrics = tacticalStats.players.some(
+                  (p) =>
+                    p.avgAcs != null ||
+                    p.avgAdr != null ||
+                    p.avgShotHsPct != null
+                );
+                return (
+                  <div className="panel cross-panel">
+                    <div className="panel-heading">
+                      <div>
+                        <h2>Desempenho Tático por Jogador</h2>
+                        <p>
+                          Médias consolidadas dos aliados nas scrims analisadas.
+                        </p>
+                      </div>
+                      <span className="small-counter">
+                        {tacticalStats.players.length} jogadores
+                      </span>
                     </div>
-                    <span className="small-counter">
-                      {tacticalStats.players.length} jogadores
-                    </span>
-                  </div>
-                  <div className="recent-table-wrap">
-                    <table className="data-table stats-table">
-                      <thead>
-                        <tr>
-                          <th>JOGADOR</th>
-                          <th>JOGOS</th>
-                          <th>KAST%</th>
-                          <th>TRADES (K/D)</th>
-                          <th>CLUTCHES</th>
-                          <th>K/D</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tacticalStats.players.map((p) => (
-                          <tr key={p.name}>
-                            <td>
-                              <strong>{p.name}</strong>
-                            </td>
-                            <td>{p.matches}</td>
-                            <td>
-                              <strong
-                                className={
-                                  p.avgKast != null && p.avgKast >= 70
-                                    ? 'win-text'
-                                    : ''
-                                }
-                              >
-                                {p.avgKast != null ? percent(p.avgKast) : '—'}
-                              </strong>
-                            </td>
-                            <td>
-                              {p.tradeKills} / {p.tradedDeaths}
-                            </td>
-                            <td>{p.clutchesWon}</td>
-                            <td>
-                              {p.kills > 0 || p.deaths > 0
-                                ? `${p.kdRatio.toFixed(2)}x`
-                                : '—'}
-                            </td>
+                    <div className="recent-table-wrap">
+                      <table className="data-table stats-table">
+                        <thead>
+                          <tr>
+                            <th>JOGADOR</th>
+                            <th>JOGOS</th>
+                            {hasTacticalApiMetrics && <th>ACS</th>}
+                            {hasTacticalApiMetrics && <th>ADR</th>}
+                            {hasTacticalApiMetrics && <th>HS% TIROS</th>}
+                            <th>KAST%</th>
+                            <th>TRADES (K/D)</th>
+                            <th>CLUTCHES</th>
+                            <th>K/D</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {tacticalStats.players.map((p) => (
+                            <tr key={p.puuid || p.name}>
+                              <td>
+                                <strong>{p.name}</strong>
+                              </td>
+                              <td>{p.matches}</td>
+                              {hasTacticalApiMetrics && (
+                                <td>
+                                  {p.avgAcs != null ? p.avgAcs.toFixed(1) : '—'}
+                                </td>
+                              )}
+                              {hasTacticalApiMetrics && (
+                                <td>
+                                  {p.avgAdr != null ? p.avgAdr.toFixed(1) : '—'}
+                                </td>
+                              )}
+                              {hasTacticalApiMetrics && (
+                                <td>
+                                  {p.avgShotHsPct != null
+                                    ? `${p.avgShotHsPct.toFixed(1)}%`
+                                    : '—'}
+                                </td>
+                              )}
+                              <td>
+                                <strong
+                                  className={
+                                    p.avgKast != null && p.avgKast >= 70
+                                      ? 'win-text'
+                                      : ''
+                                  }
+                                >
+                                  {p.avgKast != null ? percent(p.avgKast) : '—'}
+                                </strong>
+                              </td>
+                              <td>
+                                {p.tradeKills} / {p.tradedDeaths}
+                              </td>
+                              <td>{p.clutchesWon}</td>
+                              <td>
+                                {p.kills > 0 || p.deaths > 0
+                                  ? `${p.kdRatio.toFixed(2)}x`
+                                  : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {tacticalStats.byMap.length > 0 && (
                 <div className="panel cross-panel">

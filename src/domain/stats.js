@@ -282,6 +282,7 @@ export function calcTacticalAggregateStats(rows = []) {
   let kastSamples = 0;
 
   const playersMap = new Map();
+  const nickToKey = new Map();
   const byMapAccum = new Map();
 
   list.forEach((vod) => {
@@ -293,6 +294,7 @@ export function calcTacticalAggregateStats(rows = []) {
     if (!tactical || typeof tactical !== 'object') return;
 
     matchesWithTactics += 1;
+    const vodDate = String(vod?.date || '').trim();
 
     const fb = tactical.first_blood_conversion?.friendly;
     const mFbWon = Number(fb?.fb_rounds_won) || 0;
@@ -328,15 +330,17 @@ export function calcTacticalAggregateStats(rows = []) {
       });
     });
 
-    // Lookup scoreboard stats by normalized nick for kills/deaths/assists enrichment
+    // Lookup scoreboard stats prioritariamente por nome exato e cleanNick
+    const sbByExact = new Map();
     const sbLookup = new Map();
     const rawSb = vod?.analysisData?.players_stats;
     if (rawSb && typeof rawSb === 'object') {
       Object.entries(rawSb).forEach(([sbName, sbVal]) => {
+        if (!sbVal || typeof sbVal !== 'object') return;
+        const trimmedName = sbName.trim().toLowerCase();
+        if (trimmedName) sbByExact.set(trimmedName, sbVal);
         const key = cleanNick(sbName);
-        if (key && sbVal && typeof sbVal === 'object') {
-          sbLookup.set(key, sbVal);
-        }
+        if (key) sbLookup.set(key, sbVal);
       });
     }
 
@@ -348,8 +352,69 @@ export function calcTacticalAggregateStats(rows = []) {
       Object.entries(rawPlayerTact).forEach(([pName, pStats]) => {
         if (!pStats || typeof pStats !== 'object') return;
         if (pStats.team !== 'friendly') return;
-        const key = cleanNick(pStats.player || pName);
-        if (!key || GENERIC_PLAYER_KEYS.has(key)) return;
+        const displayName = String(pStats.player || pName || '').trim();
+        const fullNickKey = cleanNick(displayName);
+        if (!fullNickKey || GENERIC_PLAYER_KEYS.has(fullNickKey)) return;
+
+        const baseRaw = displayName.includes('#')
+          ? displayName.split('#')[0]
+          : displayName;
+        const baseNickKey = cleanNick(baseRaw);
+
+        const sb =
+          sbByExact.get(displayName.toLowerCase()) ||
+          sbByExact.get(String(pName || '').trim().toLowerCase()) ||
+          sbLookup.get(fullNickKey) ||
+          (baseNickKey ? sbLookup.get(baseNickKey) : null) ||
+          null;
+
+        const gameNameKey = sb?.game_name ? cleanNick(sb.game_name) : '';
+        const candidateNicks = Array.from(
+          new Set([fullNickKey, baseNickKey, gameNameKey].filter(Boolean))
+        );
+        const rawPuuid = String(pStats.puuid || sb?.puuid || '').trim();
+
+        let resolvedKey = '';
+        if (rawPuuid) {
+          const puuidKey = `puuid:${rawPuuid}`;
+          if (!playersMap.has(puuidKey)) {
+            // Promove histórico legado (sem puuid) associado ao mesmo nick para a chave por puuid
+            for (const cand of candidateNicks) {
+              const legacyKey = nickToKey.get(cand);
+              if (
+                legacyKey &&
+                legacyKey.startsWith('nick:') &&
+                playersMap.has(legacyKey) &&
+                !playersMap.get(legacyKey).puuid
+              ) {
+                const legacyAcc = playersMap.get(legacyKey);
+                playersMap.delete(legacyKey);
+                legacyAcc.key = puuidKey;
+                legacyAcc.puuid = rawPuuid;
+                legacyAcc.name = displayName;
+                legacyAcc.latestDate = vodDate;
+                playersMap.set(puuidKey, legacyAcc);
+                for (const [nk, mapped] of nickToKey.entries()) {
+                  if (mapped === legacyKey) nickToKey.set(nk, puuidKey);
+                }
+                break;
+              }
+            }
+          }
+          resolvedKey = puuidKey;
+        } else {
+          // Partida legada/vídeo sem puuid: mescla no jogador por puuid já visto ou cria chave por nick
+          for (const cand of candidateNicks) {
+            const mapped = nickToKey.get(cand);
+            if (mapped && playersMap.has(mapped)) {
+              resolvedKey = mapped;
+              break;
+            }
+          }
+          if (!resolvedKey) {
+            resolvedKey = `nick:${fullNickKey}`;
+          }
+        }
 
         const kastVal = Number(pStats.kast_pct);
         const hasKast =
@@ -363,9 +428,12 @@ export function calcTacticalAggregateStats(rows = []) {
           mapKastSamples += 1;
         }
 
-        if (!playersMap.has(key)) {
-          playersMap.set(key, {
-            name: (pStats.player || pName).trim(),
+        if (!playersMap.has(resolvedKey)) {
+          playersMap.set(resolvedKey, {
+            key: resolvedKey,
+            puuid: rawPuuid || null,
+            latestDate: vodDate,
+            name: displayName,
             matches: 0,
             kastSum: 0,
             kastSamples: 0,
@@ -376,10 +444,33 @@ export function calcTacticalAggregateStats(rows = []) {
             kills: 0,
             deaths: 0,
             assists: 0,
+            acsSum: 0,
+            acsSamples: 0,
+            adrSum: 0,
+            adrSamples: 0,
+            shotHsSum: 0,
+            shotHsSamples: 0,
           });
         }
 
-        const acc = playersMap.get(key);
+        const acc = playersMap.get(resolvedKey);
+        if (rawPuuid && !acc.puuid) {
+          acc.puuid = rawPuuid;
+        }
+        if (rawPuuid && vodDate >= (acc.latestDate || '')) {
+          acc.name = displayName;
+          acc.latestDate = vodDate;
+        }
+
+        candidateNicks.forEach((cand) => {
+          const cur = nickToKey.get(cand);
+          if (!cur || cur === resolvedKey || (!rawPuuid && cur.startsWith('nick:'))) {
+            nickToKey.set(cand, resolvedKey);
+          } else if (rawPuuid && cur.startsWith('nick:')) {
+            nickToKey.set(cand, resolvedKey);
+          }
+        });
+
         acc.matches += 1;
         if (hasKast) {
           acc.kastSum += kastVal;
@@ -390,11 +481,38 @@ export function calcTacticalAggregateStats(rows = []) {
         acc.untradedDeaths += Number(pStats.untraded_deaths) || 0;
         acc.clutchesWon += Number(pStats.clutches_won) || 0;
 
-        const sb = sbLookup.get(key);
         if (sb && sb.team === 'friendly') {
           acc.kills += Number(sb.kills) || 0;
           acc.deaths += Number(sb.deaths) || 0;
           acc.assists += Number(sb.assists) || 0;
+
+          if (
+            sb.acs !== null &&
+            sb.acs !== undefined &&
+            sb.acs !== '' &&
+            Number.isFinite(Number(sb.acs))
+          ) {
+            acc.acsSum += Number(sb.acs);
+            acc.acsSamples += 1;
+          }
+          if (
+            sb.adr !== null &&
+            sb.adr !== undefined &&
+            sb.adr !== '' &&
+            Number.isFinite(Number(sb.adr))
+          ) {
+            acc.adrSum += Number(sb.adr);
+            acc.adrSamples += 1;
+          }
+          if (
+            sb.shot_hs_pct !== null &&
+            sb.shot_hs_pct !== undefined &&
+            sb.shot_hs_pct !== '' &&
+            Number.isFinite(Number(sb.shot_hs_pct))
+          ) {
+            acc.shotHsSum += Number(sb.shot_hs_pct);
+            acc.shotHsSamples += 1;
+          }
         }
       });
     }
@@ -432,6 +550,7 @@ export function calcTacticalAggregateStats(rows = []) {
 
   const players = Array.from(playersMap.values())
     .map((p) => ({
+      puuid: p.puuid || null,
       name: p.name,
       matches: p.matches,
       avgKast: p.kastSamples ? p.kastSum / p.kastSamples : null,
@@ -443,6 +562,9 @@ export function calcTacticalAggregateStats(rows = []) {
       deaths: p.deaths,
       assists: p.assists,
       kdRatio: p.deaths > 0 ? p.kills / p.deaths : p.kills,
+      avgAcs: p.acsSamples ? p.acsSum / p.acsSamples : null,
+      avgAdr: p.adrSamples ? p.adrSum / p.adrSamples : null,
+      avgShotHsPct: p.shotHsSamples ? p.shotHsSum / p.shotHsSamples : null,
     }))
     .sort(
       (a, b) =>

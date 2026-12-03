@@ -10,6 +10,8 @@ Analyzes private scrim VODs to extract:
 - Consolidated player scoreboard statistics
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -17,20 +19,41 @@ import re
 import sys
 import time
 
-import cv2
-import numpy as np
-
 # Ensure UTF-8 output on Windows consoles
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-try:
-    from rapidocr_onnxruntime import RapidOCR
-    RAPID_OCR_AVAILABLE = True
-    RAPID_OCR_ERROR = None
-except Exception as e:
-    RAPID_OCR_AVAILABLE = False
-    RAPID_OCR_ERROR = str(e)
+cv2 = None
+np = None
+RapidOCR = None
+RAPID_OCR_AVAILABLE = False
+RAPID_OCR_ERROR = None
+_CV_DEPS_LOADED = False
+
+
+def _ensure_cv_deps() -> None:
+    """Importa OpenCV, NumPy e RapidOCR sob demanda apenas quando o modo de vídeo for usado."""
+    global cv2, np, RapidOCR, RAPID_OCR_AVAILABLE, RAPID_OCR_ERROR, _CV_DEPS_LOADED
+    if _CV_DEPS_LOADED:
+        return
+    _CV_DEPS_LOADED = True
+
+    import cv2 as _cv2
+    import numpy as _np
+
+    cv2 = _cv2
+    np = _np
+
+    try:
+        from rapidocr_onnxruntime import RapidOCR as _RapidOCR
+
+        RapidOCR = _RapidOCR
+        RAPID_OCR_AVAILABLE = True
+        RAPID_OCR_ERROR = None
+    except Exception as e:
+        RapidOCR = None
+        RAPID_OCR_AVAILABLE = False
+        RAPID_OCR_ERROR = str(e)
 
 
 def get_base_dir() -> str:
@@ -136,6 +159,7 @@ KNOWN_VALORANT_MAPS = [
 
 class ValorantAnalyzer:
     def __init__(self, templates_dir: str | None = None):
+        _ensure_cv_deps()
         if templates_dir is None:
             templates_dir = os.path.join(get_base_dir(), "templates")
 
@@ -2098,6 +2122,8 @@ class ValorantAnalyzer:
         )
 
         final_data = {
+            "schema_version": 2,
+            "source": "video_cv",
             "video_path": video_path,
             "map": detected_map,
             "duration": format_time(duration_to_process),
@@ -2158,6 +2184,13 @@ class ValorantAnalyzer:
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--riot-api":
+        try:
+            from analyzer.riot_api.cli import run_riot_cli
+        except ImportError:
+            from riot_api.cli import run_riot_cli
+        sys.exit(run_riot_cli(sys.argv[2:]))
+
     parser = argparse.ArgumentParser(description="Analisador de VODs de Treino de Valorant")
     parser.add_argument("--video", required=True, help="Caminho do arquivo de video MP4/MOV/MKV")
     parser.add_argument("--output", help="Caminho do arquivo JSON de saida")

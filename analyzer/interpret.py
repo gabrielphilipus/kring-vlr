@@ -2953,6 +2953,11 @@ def compute_tactical_metrics(
 
     # 2. Estatísticas Táticas por Jogador (KAST%, Trades K/D, Clutches)
     total_rounds = len(rounds)
+    has_exact_assists = any(
+        isinstance(k.get("assistants"), list)
+        for r in rounds
+        for k in r.get("kills", [])
+    )
     player_tactical_stats: dict[str, dict[str, Any]] = {}
 
     all_player_names = list(canonical_to_team.keys())
@@ -2970,29 +2975,63 @@ def compute_tactical_metrics(
 
     for p in all_player_names:
         p_norm = normalize_nick(p)
+        p_lower = str(p).strip().lower()
         p_team = canonical_to_team.get(p, "unknown")
+
+        sb_info = None
+        if scoreboard_players:
+            sb_info = scoreboard_players.get(p)
+            if not sb_info:
+                for sbp, sbd in scoreboard_players.items():
+                    if normalize_nick(sbp) == p_norm:
+                        sb_info = sbd
+                        break
+        p_puuid = str(sb_info.get("puuid") or "") if isinstance(sb_info, dict) else ""
 
         trade_kills = 0
         traded_deaths = 0
         feed_deaths = 0
         kst_rounds_count = 0
+        exact_assist_rounds_count = 0
 
         for r in rounds:
             r_kills = r.get("kills", [])
             got_kill = False
+            got_assist = False
             died = False
             died_and_traded = False
 
             for k in r_kills:
+                k_puuid = str(k.get("killer_puuid") or "")
+                v_puuid = str(k.get("victim_puuid") or "")
                 k_norm = normalize_nick(k.get("killer", ""))
                 v_norm = normalize_nick(k.get("victim", ""))
 
-                if k_norm == p_norm:
+                is_killer = (p_puuid and k_puuid == p_puuid) or (
+                    not p_puuid and k_norm == p_norm
+                ) or (str(k.get("killer") or "").strip().lower() == p_lower)
+                if is_killer:
                     got_kill = True
                     if k.get("is_trade_kill"):
                         trade_kills += 1
 
-                if v_norm == p_norm:
+                if has_exact_assists:
+                    ast_puuids = k.get("assistant_puuids")
+                    if p_puuid and isinstance(ast_puuids, list) and p_puuid in ast_puuids:
+                        got_assist = True
+                    elif isinstance(k.get("assistants"), list):
+                        for ast_name in k["assistants"]:
+                            ast_str = str(ast_name or "").strip()
+                            if ast_str.lower() == p_lower or (
+                                p_norm and normalize_nick(ast_str) == p_norm
+                            ):
+                                got_assist = True
+                                break
+
+                is_victim = (p_puuid and v_puuid == p_puuid) or (
+                    not p_puuid and v_norm == p_norm
+                ) or (str(k.get("victim") or "").strip().lower() == p_lower)
+                if is_victim:
                     died = True
                     feed_deaths += 1
                     if k.get("is_traded_death"):
@@ -3003,25 +3042,25 @@ def compute_tactical_metrics(
             # Round KST: Kill, Survived ou Traded death
             if got_kill or survived or died_and_traded:
                 kst_rounds_count += 1
+            elif has_exact_assists and got_assist:
+                exact_assist_rounds_count += 1
 
-        # Incorpora Assists oficiais do Scoreboard com fator de sobreposição estatística alfa = 0.45
-        # Como no Valorant ~55% das assistências ocorrem em rodadas onde o jogador já obteve K, S ou T,
-        # apenas ~45% das assistências resgatam efetivamente rodadas 'órfãs' (secas)
-        official_assists = 0
-        if scoreboard_players:
-            sb_info = scoreboard_players.get(p)
-            if not sb_info:
-                for sbp, sbd in scoreboard_players.items():
-                    if normalize_nick(sbp) == p_norm:
-                        sb_info = sbd
-                        break
-            if sb_info and isinstance(sb_info, dict):
-                official_assists = int(sb_info.get("assists", 0))
+        if has_exact_assists:
+            orphan_assists = 0
+            assists_applied = exact_assist_rounds_count
+            kast_rounds = kst_rounds_count + assists_applied
+        else:
+            # Incorpora Assists oficiais do Scoreboard com fator de sobreposição estatística alfa = 0.45
+            # Como no Valorant ~55% das assistências ocorrem em rodadas onde o jogador já obteve K, S ou T,
+            # apenas ~45% das assistências resgatam efetivamente rodadas 'órfãs' (secas)
+            official_assists = (
+                int(sb_info.get("assists", 0)) if isinstance(sb_info, dict) else 0
+            )
+            orphan_assists = round(official_assists * 0.45)
+            dry_rounds = max(0, total_rounds - kst_rounds_count)
+            assists_applied = min(orphan_assists, dry_rounds)
+            kast_rounds = kst_rounds_count + assists_applied
 
-        orphan_assists = round(official_assists * 0.45)
-        dry_rounds = max(0, total_rounds - kst_rounds_count)
-        assists_applied = min(orphan_assists, dry_rounds)
-        kast_rounds = kst_rounds_count + assists_applied
         kast_pct = round((kast_rounds / total_rounds) * 100.0, 1) if total_rounds > 0 else 0.0
 
         p_clutches = clutches_won_by_player.get(p_norm, [])
@@ -3035,6 +3074,7 @@ def compute_tactical_metrics(
             "clutches_won": len(p_clutches),
             "clutches_detail": p_clutches,
             "kast_pct": kast_pct,
+            "kast_exact": has_exact_assists,
             "kst_rounds": kst_rounds_count,
             "orphan_assists": orphan_assists,
             "assists_applied_to_kast": assists_applied,
@@ -3050,6 +3090,7 @@ def compute_tactical_metrics(
                 "clutches_won": len(p_clutches),
                 "clutches_detail": p_clutches,
                 "kast_pct": kast_pct,
+                "kast_exact": has_exact_assists,
                 "kst_rounds": kst_rounds_count,
             })
 

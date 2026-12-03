@@ -859,6 +859,88 @@ function getAnalyzerDir() {
 }
 
 const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.mkv', '.webm', '.mov', '.avi']);
+const RIOT_CLI_TIMEOUT_MS = 15000;
+const RIOT_MATCH_ID_RE = /^[a-zA-Z0-9_-]{8,80}$/;
+
+function resolveAnalyzerCommand(extraArgs = []) {
+  const analyzerDir = getAnalyzerDir();
+  let standaloneExe = null;
+  if (app.isPackaged) {
+    const possibleBinaries = [
+      path.join(analyzerDir, 'analyzer.exe'),
+      path.join(analyzerDir, 'dist', 'analyzer.exe'),
+      path.join(process.resourcesPath || '', 'analyzer.exe'),
+      path.join(process.resourcesPath || '', 'analyzer', 'analyzer.exe'),
+      path.join(app.getAppPath(), 'analyzer', 'analyzer.exe'),
+    ];
+    for (const bin of possibleBinaries) {
+      try {
+        if (nodeFs.existsSync(bin)) {
+          standaloneExe = bin;
+          break;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  let cwdDir = analyzerDir;
+  try {
+    if (!nodeFs.existsSync(cwdDir)) {
+      cwdDir = app.getPath('userData');
+    }
+  } catch {
+    cwdDir = app.getPath('userData');
+  }
+
+  if (standaloneExe) {
+    return {
+      command: standaloneExe,
+      args: [...extraArgs],
+      cwd: cwdDir,
+      isStandalone: true,
+    };
+  }
+
+  return {
+    command: resolvePython(),
+    args: [path.join(analyzerDir, 'analyzer.py'), ...extraArgs],
+    cwd: cwdDir,
+    isStandalone: false,
+  };
+}
+
+function validateRiotMatchId(matchId) {
+  const clean = String(matchId || '').trim();
+  return RIOT_MATCH_ID_RE.test(clean) ? clean : null;
+}
+
+function sanitizeRiotError(text) {
+  return String(text || '')
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/Basic\s+[A-Za-z0-9+/=]+/gi, 'Basic [REDACTED]')
+    .replace(
+      /\beyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\b/g,
+      '[JWT_REDACTED]'
+    )
+    .trim();
+}
+
+function normalizeRiotAllyRoster(roster) {
+  if (!roster) return null;
+  const list = Array.isArray(roster)
+    ? roster
+    : typeof roster === 'string'
+      ? roster.split(',').map((s) => s.trim())
+      : null;
+  if (!list || list.length === 0) return null;
+  const cleaned = list
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  return cleaned.length > 0 ? cleaned.join(',') : null;
+}
 
 function terminateProcessTree(proc) {
   if (!proc || !proc.pid) return;
@@ -964,7 +1046,6 @@ ipcMain.handle(
     return new Promise((resolve) => {
       const fsSync = require('node:fs');
       const osModule = require('node:os');
-      const analyzerDir = getAnalyzerDir();
 
       let tempRosterPath = null;
       const suppliedRoster = customRoster || rosterData;
@@ -981,60 +1062,19 @@ ipcMain.handle(
         }
       }
 
-      // In production packaged app, use compiled standalone binary if available
-      let standaloneExe = null;
-      if (app.isPackaged) {
-        const possibleBinaries = [
-          path.join(analyzerDir, 'analyzer.exe'),
-          path.join(analyzerDir, 'dist', 'analyzer.exe'),
-          path.join(process.resourcesPath || '', 'analyzer.exe'),
-          path.join(process.resourcesPath || '', 'analyzer', 'analyzer.exe'),
-          path.join(app.getAppPath(), 'analyzer', 'analyzer.exe'),
-        ];
-        for (const bin of possibleBinaries) {
-          try {
-            if (fsSync.existsSync(bin)) {
-              standaloneExe = bin;
-              break;
-            }
-          } catch {
-            // ignore
-          }
-        }
-      }
-
       const effectiveRosterFile = tempRosterPath || rosterFile || null;
-
-      let command;
-      let args;
-
-      if (standaloneExe) {
-        command = standaloneExe;
-        args = ['--video', normVideoPath];
-        if (maxSeconds) args.push('--max-seconds', String(maxSeconds));
-        if (userNick) args.push('--user-nick', String(userNick));
-        if (userAgent) args.push('--user-agent', String(userAgent));
-        if (effectiveRosterFile) args.push('--roster-file', String(effectiveRosterFile));
-        if (effectiveAllyRoster) args.push('--ally-roster', effectiveAllyRoster);
-      } else {
-        command = resolvePython();
-        const analyzerScript = path.join(analyzerDir, 'analyzer.py');
-        args = [analyzerScript, '--video', normVideoPath];
-        if (maxSeconds) args.push('--max-seconds', String(maxSeconds));
-        if (userNick) args.push('--user-nick', String(userNick));
-        if (userAgent) args.push('--user-agent', String(userAgent));
-        if (effectiveRosterFile) args.push('--roster-file', String(effectiveRosterFile));
-        if (effectiveAllyRoster) args.push('--ally-roster', effectiveAllyRoster);
+      const analyzerArgs = ['--video', normVideoPath];
+      if (maxSeconds) analyzerArgs.push('--max-seconds', String(maxSeconds));
+      if (userNick) analyzerArgs.push('--user-nick', String(userNick));
+      if (userAgent) analyzerArgs.push('--user-agent', String(userAgent));
+      if (effectiveRosterFile) {
+        analyzerArgs.push('--roster-file', String(effectiveRosterFile));
+      }
+      if (effectiveAllyRoster) {
+        analyzerArgs.push('--ally-roster', effectiveAllyRoster);
       }
 
-      let cwdDir = analyzerDir;
-      try {
-        if (!fsSync.existsSync(cwdDir)) {
-          cwdDir = app.getPath('userData');
-        }
-      } catch {
-        cwdDir = app.getPath('userData');
-      }
+      const { command, args, cwd: cwdDir } = resolveAnalyzerCommand(analyzerArgs);
 
       const pythonProcess = spawn(command, args, {
         cwd: cwdDir,
@@ -1182,51 +1222,22 @@ ipcMain.handle('vod:detect-roster', async (_event, { videoPath, rosterFile, ally
   }
 
   return new Promise((resolve) => {
-    const fsSync = require('node:fs');
-    const analyzerDir = getAnalyzerDir();
-
-    let standaloneExe = null;
-    if (app.isPackaged) {
-      const possibleBinaries = [
-        path.join(analyzerDir, 'analyzer.exe'),
-        path.join(analyzerDir, 'dist', 'analyzer.exe'),
-        path.join(process.resourcesPath || '', 'analyzer.exe'),
-        path.join(process.resourcesPath || '', 'analyzer', 'analyzer.exe'),
-      ];
-      for (const bin of possibleBinaries) {
-        try {
-          if (fsSync.existsSync(bin)) {
-            standaloneExe = bin;
-            break;
-          }
-        } catch {
-          // ignore
-        }
-      }
-    }
-
     const effectiveRosterFile = rosterFile || null;
-
-    let command;
-    let args;
-    if (standaloneExe) {
-      command = standaloneExe;
-      args = ['--video', normVideoPath, '--detect-roster-only'];
-      if (effectiveRosterFile) args.push('--roster-file', String(effectiveRosterFile));
-      if (effectiveAllyRoster) args.push('--ally-roster', effectiveAllyRoster);
-    } else {
-      command = resolvePython();
-      const analyzerScript = path.join(analyzerDir, 'analyzer.py');
-      args = [analyzerScript, '--video', normVideoPath, '--detect-roster-only'];
-      if (effectiveRosterFile) args.push('--roster-file', String(effectiveRosterFile));
-      if (effectiveAllyRoster) args.push('--ally-roster', effectiveAllyRoster);
+    const detectArgs = ['--video', normVideoPath, '--detect-roster-only'];
+    if (effectiveRosterFile) {
+      detectArgs.push('--roster-file', String(effectiveRosterFile));
     }
+    if (effectiveAllyRoster) {
+      detectArgs.push('--ally-roster', effectiveAllyRoster);
+    }
+
+    const { command, args, cwd: cwdDir } = resolveAnalyzerCommand(detectArgs);
 
     let stdoutBuffer = '';
     let stderrBuffer = '';
 
     const proc = spawn(command, args, {
-      cwd: analyzerDir,
+      cwd: cwdDir,
       env: { ...process.env, PYTHONUNBUFFERED: '1' },
     });
 
@@ -1271,6 +1282,244 @@ ipcMain.handle('vod:cancel-analysis', async () => {
   }
   return { ok: false };
 });
+
+function runRiotCliCommand(
+  riotArgs = [],
+  { timeoutMs = RIOT_CLI_TIMEOUT_MS, spawnFn = spawn } = {}
+) {
+  const safeTimeout =
+    Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Number(timeoutMs)
+      : RIOT_CLI_TIMEOUT_MS;
+
+  return new Promise((resolve) => {
+    const { command, args, cwd } = resolveAnalyzerCommand([
+      '--riot-api',
+      ...riotArgs,
+    ]);
+    let settled = false;
+    let stdoutBuffer = '';
+    let stderrBuffer = '';
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    let proc;
+    try {
+      proc = spawnFn(command, args, {
+        cwd,
+        env: { ...process.env, PYTHONUNBUFFERED: '1' },
+      });
+    } catch (spawnErr) {
+      finish({
+        ok: false,
+        code: 'SPAWN_ERROR',
+        error: sanitizeRiotError(
+          spawnErr?.message || 'Falha ao iniciar coletor Riot.'
+        ),
+      });
+      return;
+    }
+
+    proc._timeoutTimer = setTimeout(() => {
+      if (!settled) {
+        terminateProcessTree(proc);
+        finish({
+          ok: false,
+          code: 'TIMEOUT',
+          error:
+            'Tempo limite excedido ao consultar o Riot Client / API do Valorant.',
+        });
+      }
+    }, safeTimeout);
+
+    const clearTimer = () => {
+      if (proc._timeoutTimer) {
+        clearTimeout(proc._timeoutTimer);
+        proc._timeoutTimer = null;
+      }
+    };
+
+    proc.stdout.on('data', (chunk) => {
+      stdoutBuffer += chunk.toString('utf8');
+    });
+
+    proc.stderr.on('data', (chunk) => {
+      stderrBuffer += chunk.toString('utf8');
+    });
+
+    proc.on('close', (code) => {
+      clearTimer();
+      if (settled) return;
+
+      const lines = stdoutBuffer
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        try {
+          const parsed = JSON.parse(lines[i]);
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.ok) {
+              return finish({ ok: true, data: parsed.data });
+            }
+            return finish({
+              ok: false,
+              code: parsed.code || 'RIOT_API_ERROR',
+              error: sanitizeRiotError(
+                parsed.error || 'Falha ao consultar API local do Riot Client.'
+              ),
+            });
+          }
+        } catch {
+          // ignore non-JSON log lines
+        }
+      }
+
+      const detail = sanitizeRiotError(stderrBuffer).slice(-300);
+      return finish({
+        ok: false,
+        code: code === 0 ? 'INVALID_RESPONSE' : 'CLI_ERROR',
+        error: detail
+          ? `Falha no coletor Riot (código ${code}): ${detail}`
+          : 'Resposta inválida do coletor Riot.',
+      });
+    });
+
+    proc.on('error', (err) => {
+      clearTimer();
+      const msg =
+        err?.code === 'ENOENT'
+          ? 'Python não foi encontrado no sistema para executar o coletor Riot.'
+          : sanitizeRiotError(err?.message || 'Erro ao executar coletor Riot.');
+      finish({ ok: false, code: 'SPAWN_ERROR', error: msg });
+    });
+  });
+}
+
+async function handleRiotStatus(options = {}) {
+  const args = ['status'];
+  if (!app.isPackaged && options && typeof options === 'object') {
+    if (
+      typeof options.lockfilePath === 'string' &&
+      options.lockfilePath.trim()
+    ) {
+      args.push('--lockfile', options.lockfilePath.trim());
+    }
+    if (
+      typeof options.shooterLogPath === 'string' &&
+      options.shooterLogPath.trim()
+    ) {
+      args.push('--shooter-log', options.shooterLogPath.trim());
+    }
+  }
+  return runRiotCliCommand(args, { timeoutMs: RIOT_CLI_TIMEOUT_MS });
+}
+
+async function handleRiotListCustomMatches(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const rawStart = Number(opts.startIndex);
+  const startIndex = Number.isFinite(rawStart)
+    ? Math.max(0, Math.min(200, Math.floor(rawStart)))
+    : 0;
+  const rawEnd = Number(opts.endIndex);
+  const endIndex = Number.isFinite(rawEnd)
+    ? Math.max(startIndex + 1, Math.min(200, Math.floor(rawEnd)))
+    : Math.max(startIndex + 20, 20);
+  const rawLimit = Number(opts.limit);
+  const limit = Number.isFinite(rawLimit)
+    ? Math.max(1, Math.min(25, Math.floor(rawLimit)))
+    : 10;
+
+  const args = [
+    'list-customs',
+    '--start-index',
+    String(startIndex),
+    '--end-index',
+    String(endIndex),
+    '--limit',
+    String(limit),
+  ];
+  if (opts.enrichSummary === false) {
+    args.push('--no-enrich');
+  }
+  if (!app.isPackaged) {
+    if (typeof opts.lockfilePath === 'string' && opts.lockfilePath.trim()) {
+      args.push('--lockfile', opts.lockfilePath.trim());
+    }
+    if (
+      typeof opts.shooterLogPath === 'string' &&
+      opts.shooterLogPath.trim()
+    ) {
+      args.push('--shooter-log', opts.shooterLogPath.trim());
+    }
+  }
+  return runRiotCliCommand(args, { timeoutMs: RIOT_CLI_TIMEOUT_MS });
+}
+
+async function handleRiotFetchMatchDetails(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const matchId = validateRiotMatchId(opts.matchId);
+  if (!matchId) {
+    return {
+      ok: false,
+      code: 'INVALID_MATCH_ID',
+      error: 'Identificador de partida inválido.',
+    };
+  }
+
+  const args = ['fetch-match', '--match-id', matchId];
+  if (typeof opts.friendlyTeam === 'string') {
+    const cleanTeam = opts.friendlyTeam.trim().toLowerCase();
+    if (cleanTeam === 'blue') args.push('--friendly-team', 'Blue');
+    else if (cleanTeam === 'red') args.push('--friendly-team', 'Red');
+  }
+
+  let effectiveAllyRoster = null;
+  if (
+    opts.allyRoster !== undefined &&
+    opts.allyRoster !== null &&
+    opts.allyRoster !== false
+  ) {
+    effectiveAllyRoster = normalizeRiotAllyRoster(opts.allyRoster);
+  } else if (opts.allyRoster === undefined) {
+    const settings = await loadSettings();
+    if (settings?.defaultAllyRoster?.length) {
+      effectiveAllyRoster = normalizeRiotAllyRoster(settings.defaultAllyRoster);
+    }
+  }
+  if (effectiveAllyRoster) {
+    args.push('--ally-roster', effectiveAllyRoster);
+  }
+
+  if (!app.isPackaged) {
+    if (typeof opts.lockfilePath === 'string' && opts.lockfilePath.trim()) {
+      args.push('--lockfile', opts.lockfilePath.trim());
+    }
+    if (
+      typeof opts.shooterLogPath === 'string' &&
+      opts.shooterLogPath.trim()
+    ) {
+      args.push('--shooter-log', opts.shooterLogPath.trim());
+    }
+  }
+
+  return runRiotCliCommand(args, { timeoutMs: RIOT_CLI_TIMEOUT_MS });
+}
+
+ipcMain.handle('riot:status', async (_event, options) =>
+  handleRiotStatus(options)
+);
+ipcMain.handle('riot:list-custom-matches', async (_event, options) =>
+  handleRiotListCustomMatches(options)
+);
+ipcMain.handle('riot:fetch-match-details', async (_event, options) =>
+  handleRiotFetchMatchDetails(options)
+);
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -1644,4 +1893,13 @@ module.exports = {
   handleDataSave,
   queueSaveData,
   isNewerVersion,
+  resolveAnalyzerCommand,
+  validateRiotMatchId,
+  sanitizeRiotError,
+  normalizeRiotAllyRoster,
+  runRiotCliCommand,
+  handleRiotStatus,
+  handleRiotListCustomMatches,
+  handleRiotFetchMatchDetails,
+  RIOT_CLI_TIMEOUT_MS,
 };

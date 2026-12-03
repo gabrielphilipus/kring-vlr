@@ -10,6 +10,7 @@ import {
   Copy,
   Crosshair,
   FileVideo2,
+  MapPin,
   Maximize2,
   Minimize2,
   Pencil,
@@ -32,17 +33,21 @@ import { inferRoundSide, normalizeSide } from '../../domain/stats.js';
 import { copyToClipboard } from '../../utils/clipboard.js';
 import { formatSeconds, parseTimeToSeconds } from '../../utils/formatters.js';
 import { levenshtein, uid } from '../../utils/string.js';
+import { MatchTactical2DPanel, isSameKill } from './MatchTactical2DPanel.jsx';
 
 export function InteractiveVodReviewModal({
   vod,
   onClose,
   onToast,
   onExportMatch,
+  onLinkVideo,
   onUpdateStartingSide,
   onUpdateReviewNotes,
   onUpdateKill,
   onAddKill,
   onDeleteKill,
+  agents = [],
+  onSaveTactic = null,
 }) {
   const videoRef = useRef(null);
   const seekTimeoutRef = useRef(null);
@@ -80,6 +85,7 @@ export function InteractiveVodReviewModal({
   const [noteRound, setNoteRound] = useState('');
   const [noteTag, setNoteTag] = useState(REVIEW_NOTE_TAGS[0]);
   const [noteText, setNoteText] = useState('');
+  const [boardLoadRequest, setBoardLoadRequest] = useState(null);
 
   const videoUrl =
     window.kringAPI?.toLocalVideoUrl && vod.localVideoPath
@@ -89,6 +95,19 @@ export function InteractiveVodReviewModal({
   const analysis = useMemo(() => vod.analysisData || {}, [vod.analysisData]);
   const rounds = useMemo(() => analysis.rounds || [], [analysis.rounds]);
   const allKills = useMemo(() => analysis.all_kills || [], [analysis.all_kills]);
+  const isRiotApi =
+    analysis.source === 'riot_local_api' || vod.source === 'riot_local_api';
+  const hasApiEnrichedData = useMemo(
+    () =>
+      isRiotApi ||
+      rounds.some(
+        (r) =>
+          r?.economy ||
+          r?.plant ||
+          (Array.isArray(r?.damage) && r.damage.length > 0)
+      ),
+    [isRiotApi, rounds]
+  );
   const qualityWarnings = analysis.quality?.warnings || [];
   const reviewNotes = useMemo(
     () => normalizeReviewNotes(vod.reviewNotes),
@@ -248,7 +267,9 @@ export function InteractiveVodReviewModal({
   const stepKill = useCallback(
     (direction) => {
       if (!displayedKills.length) return;
-      const currentIdx = activeKill ? displayedKills.indexOf(activeKill) : -1;
+      const currentIdx = activeKill
+        ? displayedKills.findIndex((item) => isSameKill(activeKill, item))
+        : -1;
       const nextIdx =
         currentIdx === -1
           ? direction > 0
@@ -312,6 +333,9 @@ export function InteractiveVodReviewModal({
     }
     const sec = parseTimeToSeconds(noteTimeText);
     const roundNum = Number(noteRound);
+    const existingNote = editingNoteId
+      ? reviewNotes.find((n) => n.id === editingNoteId)
+      : null;
     const entry = {
       id: editingNoteId || uid(),
       timestampSec: sec,
@@ -319,10 +343,10 @@ export function InteractiveVodReviewModal({
       round: Number.isFinite(roundNum) && roundNum >= 1 ? Math.floor(roundNum) : null,
       tag: noteTag || 'Geral',
       text: trimmedText,
-      createdAt:
-        (editingNoteId &&
-          reviewNotes.find((n) => n.id === editingNoteId)?.createdAt) ||
-        new Date().toISOString(),
+      createdAt: existingNote?.createdAt || new Date().toISOString(),
+      ...(existingNote?.boardSnapshot
+        ? { boardSnapshot: existingNote.boardSnapshot }
+        : {}),
     };
     const rawList = editingNoteId
       ? reviewNotes.map((n) => (n.id === editingNoteId ? entry : n))
@@ -338,6 +362,54 @@ export function InteractiveVodReviewModal({
       onToast(editingNoteId ? 'Marcação atualizada!' : 'Marcação salva!');
     }
   };
+
+  const handleSaveBoardNote = useCallback(
+    ({ snapshot, summary, round }) => {
+      if (!onUpdateReviewNotes) return;
+      const targetRound = Number(round);
+      const rObj =
+        Number.isFinite(targetRound) && targetRound > 0
+          ? rounds.find((r) => r.round_number === targetRound)
+          : null;
+      const videoTime = videoRef.current?.currentTime;
+      const baseSec = rObj?.start_time
+        ? parseTimeToSeconds(rObj.start_time)
+        : Number.isFinite(videoTime) && videoTime > 0
+          ? videoTime
+          : (activeKill?.timestamp_sec ?? 0);
+      const entry = {
+        id: uid(),
+        timestampSec: baseSec,
+        time: formatSeconds(baseSec),
+        round:
+          Number.isFinite(targetRound) && targetRound > 0
+            ? Math.floor(targetRound)
+            : null,
+        tag: 'Posicionamento',
+        text: summary || 'Rascunho do Board Tático',
+        boardSnapshot: snapshot,
+        createdAt: new Date().toISOString(),
+      };
+      const nextNotes = normalizeReviewNotes([...reviewNotes, entry]);
+      onUpdateReviewNotes(vod.id, nextNotes);
+      onToast?.('Board tático anexado às anotações!');
+    },
+    [onUpdateReviewNotes, rounds, activeKill, reviewNotes, vod.id, onToast]
+  );
+
+  const handleOpenBoardFromNote = useCallback(
+    (note) => {
+      if (!note?.boardSnapshot) return;
+      if (note.round > 0) {
+        setSelectedRound(note.round);
+      }
+      if (videoUrl) {
+        setActiveTab('tactical2d');
+      }
+      setBoardLoadRequest({ id: uid(), snapshot: note.boardSnapshot });
+    },
+    [videoUrl]
+  );
 
   const handleDeleteNote = (noteId) => {
     const nextNotes = reviewNotes.filter((n) => n.id !== noteId);
@@ -462,10 +534,66 @@ export function InteractiveVodReviewModal({
     }
   };
 
-  // Clean, normalize and cluster OCR player stats into real match participants
+  // Clean, normalize and cluster OCR player stats into real match participants.
+  // For exact Riot Local API matches, skip Levenshtein clustering & k+d>=2 filtering completely.
   const cleanedPlayers = useMemo(() => {
     const raw = vod.analysisData?.players_stats;
     if (!raw || typeof raw !== 'object') return [];
+
+    const isApiSource =
+      vod.analysisData?.source === 'riot_local_api' ||
+      vod.source === 'riot_local_api' ||
+      Object.values(raw).some(
+        (entry) => entry && typeof entry === 'object' && Boolean(entry.puuid)
+      );
+
+    if (isApiSource) {
+      return Object.entries(raw)
+        .filter(([, s]) => s && typeof s === 'object')
+        .map(([name, s]) => {
+          const kills = Number(s.kills) || 0;
+          const deaths = Number(s.deaths) || 0;
+          const headshots = Number(s.headshots) || 0;
+          return {
+            puuid: s.puuid || null,
+            name: (s.riot_id || name || '').trim(),
+            agent: s.agent && s.agent !== 'Agente' ? s.agent : 'Agente',
+            team: s.team || 'friendly',
+            kills,
+            deaths,
+            assists: Number(s.assists) || 0,
+            scoreboard_verified: true,
+            trade_kills: Number(s.trade_kills) || 0,
+            traded_deaths: Number(s.traded_deaths) || 0,
+            clutches_won: Number(s.clutches_won) || 0,
+            kast_pct: s.kast_pct,
+            kast_exact: Boolean(s.kast_exact),
+            acs: s.acs ?? null,
+            adr: s.adr ?? null,
+            damage_dealt: s.damage_dealt ?? null,
+            delta_damage: s.delta_damage ?? null,
+            shot_hs_pct: s.shot_hs_pct ?? null,
+            avg_loadout_value: s.avg_loadout_value ?? null,
+            ability_casts: s.ability_casts || null,
+            kd_ratio:
+              deaths > 0 ? (kills / deaths).toFixed(2) : kills.toFixed(2),
+            headshot_rate:
+              kills > 0 ? ((headshots / kills) * 100).toFixed(1) : '0.0',
+            first_kills: Number(s.first_kills) || 0,
+            first_deaths: Number(s.first_deaths) || 0,
+          };
+        })
+        .sort((a, b) => {
+          const teamDiff =
+            (a.team === 'friendly' ? 0 : 1) - (b.team === 'friendly' ? 0 : 1);
+          if (teamDiff !== 0) return teamDiff;
+          return (
+            (Number(b.acs) || 0) - (Number(a.acs) || 0) ||
+            b.kills - a.kills ||
+            a.deaths - b.deaths
+          );
+        });
+    }
 
     const WEAPONS_AND_IGNORE = new Set([
       'aliado',
@@ -592,8 +720,24 @@ export function InteractiveVodReviewModal({
         first_kills: p.first_kills,
         first_deaths: p.first_deaths,
       }))
-      .sort((a, b) => b.kills - a.kills);
-  }, [vod.analysisData?.players_stats]);
+      .sort((a, b) => {
+        const teamDiff =
+          (a.team === 'friendly' ? 0 : 1) - (b.team === 'friendly' ? 0 : 1);
+        if (teamDiff !== 0) return teamDiff;
+        return b.kills - a.kills || a.deaths - b.deaths;
+      });
+  }, [vod.analysisData?.players_stats, vod.analysisData?.source, vod.source]);
+
+  const mvpPlayerName = useMemo(() => {
+    if (!cleanedPlayers.length) return null;
+    const ranked = cleanedPlayers.slice().sort(
+      (a, b) =>
+        (Number(b.acs) || 0) - (Number(a.acs) || 0) ||
+        b.kills - a.kills ||
+        a.deaths - b.deaths
+    );
+    return ranked[0]?.name || null;
+  }, [cleanedPlayers]);
 
   const filteredPlayers = useMemo(() => {
     if (scoreboardTeamFilter === 'friendly')
@@ -605,6 +749,11 @@ export function InteractiveVodReviewModal({
 
   const hasTacticalStats = useMemo(
     () => cleanedPlayers.some((p) => p.kast_pct !== undefined),
+    [cleanedPlayers]
+  );
+
+  const hasApiMetrics = useMemo(
+    () => cleanedPlayers.some((p) => p.acs != null || p.adr != null),
     [cleanedPlayers]
   );
 
@@ -776,13 +925,22 @@ export function InteractiveVodReviewModal({
             >
               {vod.result} ({vod.roundsWon ?? '—'} × {vod.roundsLost ?? '—'})
             </span>
-            {analysis.ocr_provider && (
+            {isRiotApi ? (
               <span
-                className="ocr-provider-pill"
-                title={`Motor OCR executado via ${analysis.ocr_provider}`}
+                className="review-source-pill-api"
+                title="Dados oficiais extraídos diretamente da API Local do Riot Client"
               >
-                {analysis.ocr_provider === 'DirectML' ? 'GPU DirectML' : 'CPU'}
+                API Riot
               </span>
+            ) : (
+              analysis.ocr_provider && (
+                <span
+                  className="ocr-provider-pill"
+                  title={`Motor OCR executado via ${analysis.ocr_provider}`}
+                >
+                  {analysis.ocr_provider === 'DirectML' ? 'GPU DirectML' : 'CPU'}
+                </span>
+              )
             )}
             {onUpdateStartingSide && (
               <div
@@ -900,144 +1058,166 @@ export function InteractiveVodReviewModal({
           className={`review-modal-body ${activeTab === 'scoreboard' ? 'scoreboard-active' : ''}`}
         >
           <div className="review-player-section">
-            <div className="review-video-wrap">
-              {videoUrl ? (
-                <video
-                  ref={videoRef}
-                  src={videoUrl}
-                  controls
-                  autoPlay
-                  playsInline
-                  onError={(e) =>
-                    console.warn('Falha na reprodução de vídeo:', e)
-                  }
-                />
-              ) : (
-                <div
-                  style={{
-                    color: '#889',
-                    textAlign: 'center',
-                    padding: '40px',
-                  }}
-                >
-                  <FileVideo2
-                    size={44}
-                    style={{ opacity: 0.6, marginBottom: '10px' }}
-                  />
-                  <p>
-                    Arquivo de vídeo local não encontrado no caminho original.
-                    <br />
-                    <small>
-                      {vod.localVideoPath || 'Sem arquivo vinculado'}
-                    </small>
-                  </p>
-                </div>
-              )}
-            </div>
-            <div className="review-video-controls">
-              <div className="video-controls-actions">
-                <button
-                  type="button"
-                  className="speed-chip"
-                  onClick={() => seekRelative(-5)}
-                  title="Voltar 5 segundos"
-                >
-                  <RotateCcw size={12} /> -5s
-                </button>
-                <button
-                  type="button"
-                  className="speed-chip"
-                  onClick={() => seekRelative(5)}
-                  title="Avançar 5 segundos"
-                >
-                  +5s
-                </button>
-                <button
-                  type="button"
-                  className="speed-chip"
-                  onClick={() => stepKill(-1)}
-                  disabled={displayedKills.length === 0}
-                  title="Ir para o abate anterior ([)"
-                >
-                  ← Abate
-                </button>
-                <button
-                  type="button"
-                  className="speed-chip"
-                  onClick={() => stepKill(1)}
-                  disabled={displayedKills.length === 0}
-                  title="Ir para o próximo abate (])"
-                >
-                  Abate →
-                </button>
-                <button
-                  type="button"
-                  className={`speed-chip ${noteFormOpen ? 'active' : ''}`}
-                  onClick={openNewNoteAtCurrentTime}
-                  title="Marcar anotação no instante atual do vídeo (B)"
-                >
-                  <Bookmark size={12} /> Marcar momento
-                </button>
-                <div className="speed-group">
-                  <span className="speed-label">Velocidade:</span>
-                  {[0.5, 0.75, 1.0, 1.25, 1.5].map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className={`speed-chip ${playbackRate === s ? 'active' : ''}`}
-                      onClick={() => changeSpeed(s)}
+            {!videoUrl && hasApiEnrichedData ? (
+              <MatchTactical2DPanel
+                vod={vod}
+                analysis={analysis}
+                rounds={rounds}
+                selectedRound={selectedRound}
+                activeKill={activeKill}
+                onSelectKill={(kill) => setActiveKill(kill)}
+                onSelectRound={(rNum) => setSelectedRound(rNum)}
+                hasVideo={false}
+                onLinkVideo={onLinkVideo ? () => onLinkVideo(vod.id) : null}
+                agents={agents}
+                onSaveBoardNote={onUpdateReviewNotes ? handleSaveBoardNote : null}
+                onSaveBoardTactic={onSaveTactic}
+                boardLoadRequest={boardLoadRequest}
+              />
+            ) : (
+              <>
+                <div className="review-video-wrap">
+                  {videoUrl ? (
+                    <video
+                      ref={videoRef}
+                      src={videoUrl}
+                      controls
+                      autoPlay
+                      playsInline
+                      onError={(e) =>
+                        console.warn('Falha na reprodução de vídeo:', e)
+                      }
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        color: '#889',
+                        textAlign: 'center',
+                        padding: '40px',
+                      }}
                     >
-                      {s}x
+                      <FileVideo2
+                        size={44}
+                        style={{ opacity: 0.6, marginBottom: '10px' }}
+                      />
+                      <p>
+                        Arquivo de vídeo local não encontrado no caminho
+                        original.
+                        <br />
+                        <small>
+                          {vod.localVideoPath || 'Sem arquivo vinculado'}
+                        </small>
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <div className="review-video-controls">
+                  <div className="video-controls-actions">
+                    <button
+                      type="button"
+                      className="speed-chip"
+                      onClick={() => seekRelative(-5)}
+                      title="Voltar 5 segundos"
+                    >
+                      <RotateCcw size={12} /> -5s
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      className="speed-chip"
+                      onClick={() => seekRelative(5)}
+                      title="Avançar 5 segundos"
+                    >
+                      +5s
+                    </button>
+                    <button
+                      type="button"
+                      className="speed-chip"
+                      onClick={() => stepKill(-1)}
+                      disabled={displayedKills.length === 0}
+                      title="Ir para o abate anterior ([)"
+                    >
+                      ← Abate
+                    </button>
+                    <button
+                      type="button"
+                      className="speed-chip"
+                      onClick={() => stepKill(1)}
+                      disabled={displayedKills.length === 0}
+                      title="Ir para o próximo abate (])"
+                    >
+                      Abate →
+                    </button>
+                    <button
+                      type="button"
+                      className={`speed-chip ${noteFormOpen ? 'active' : ''}`}
+                      onClick={openNewNoteAtCurrentTime}
+                      title="Marcar anotação no instante atual do vídeo (B)"
+                    >
+                      <Bookmark size={12} /> Marcar momento
+                    </button>
+                    <div className="speed-group">
+                      <span className="speed-label">Velocidade:</span>
+                      {[0.5, 0.75, 1.0, 1.25, 1.5].map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          className={`speed-chip ${playbackRate === s ? 'active' : ''}`}
+                          onClick={() => changeSpeed(s)}
+                        >
+                          {s}x
+                        </button>
+                      ))}
+                    </div>
+                    <div
+                      className="speed-group"
+                      title="Modo de salto ao clicar nos abates"
+                    >
+                      <span className="speed-label">Salto:</span>
+                      <button
+                        type="button"
+                        className={`speed-chip ${jumpOffset === 0 ? 'active' : ''}`}
+                        onClick={() => setJumpOffset(0)}
+                        title="Ir exatamente no segundo do abate registrado"
+                      >
+                        Exato (0s)
+                      </button>
+                      <button
+                        type="button"
+                        className={`speed-chip ${jumpOffset === 3 ? 'active' : ''}`}
+                        onClick={() => setJumpOffset(3)}
+                        title="Pular 3 segundos antes do abate (preparação do tiro)"
+                      >
+                        -3s
+                      </button>
+                      <button
+                        type="button"
+                        className={`speed-chip ${jumpOffset === 5 ? 'active' : ''}`}
+                        onClick={() => setJumpOffset(5)}
+                        title="Pular 5 segundos antes do abate"
+                      >
+                        -5s
+                      </button>
+                    </div>
+                  </div>
+                  <div className="video-controls-info">
+                    <span>
+                      <Clock
+                        size={13}
+                        style={{ verticalAlign: 'middle', marginRight: '4px' }}
+                      />
+                      {jumpOffset === 0
+                        ? 'Clique no abate para ir ao momento exato'
+                        : `Salto com ${jumpOffset}s de pré-lance`}
+                      {' · '}
+                      <span style={{ opacity: 0.8 }}>
+                        Espaço/K: Play · ←/→: ±5s · [/]: Abate · M: Mudo · B:
+                        Marcar
+                      </span>
+                    </span>
+                  </div>
                 </div>
-                <div
-                  className="speed-group"
-                  title="Modo de salto ao clicar nos abates"
-                >
-                  <span className="speed-label">Salto:</span>
-                  <button
-                    type="button"
-                    className={`speed-chip ${jumpOffset === 0 ? 'active' : ''}`}
-                    onClick={() => setJumpOffset(0)}
-                    title="Ir exatamente no segundo do abate registrado"
-                  >
-                    Exato (0s)
-                  </button>
-                  <button
-                    type="button"
-                    className={`speed-chip ${jumpOffset === 3 ? 'active' : ''}`}
-                    onClick={() => setJumpOffset(3)}
-                    title="Pular 3 segundos antes do abate (preparação do tiro)"
-                  >
-                    -3s
-                  </button>
-                  <button
-                    type="button"
-                    className={`speed-chip ${jumpOffset === 5 ? 'active' : ''}`}
-                    onClick={() => setJumpOffset(5)}
-                    title="Pular 5 segundos antes do abate"
-                  >
-                    -5s
-                  </button>
-                </div>
-              </div>
-              <div className="video-controls-info">
-                <span>
-                  <Clock
-                    size={13}
-                    style={{ verticalAlign: 'middle', marginRight: '4px' }}
-                  />
-                  {jumpOffset === 0
-                    ? 'Clique no abate para ir ao momento exato'
-                    : `Salto com ${jumpOffset}s de pré-lance`}
-                  {' · '}
-                  <span style={{ opacity: 0.8 }}>
-                    Espaço/K: Play · ←/→: ±5s · [/]: Abate · M: Mudo · B: Marcar
-                  </span>
-                </span>
-              </div>
-            </div>
+              </>
+            )}
           </div>
 
           <div className="review-timeline-section">
@@ -1072,6 +1252,18 @@ export function InteractiveVodReviewModal({
                 />{' '}
                 Placar do Treino ({cleanedPlayers.length} jogadores)
               </button>
+              {videoUrl && hasApiEnrichedData && (
+                <button
+                  className={`review-tab-btn ${activeTab === 'tactical2d' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('tactical2d')}
+                >
+                  <MapPin
+                    size={14}
+                    style={{ verticalAlign: 'middle', marginRight: '4px' }}
+                  />{' '}
+                  Tático 2D & Econ
+                </button>
+              )}
             </div>
 
             {activeTab === 'timeline' ? (
@@ -1392,7 +1584,7 @@ export function InteractiveVodReviewModal({
                       return (
                         <div
                           key={i}
-                          className={`review-event-card ${activeKill === k ? 'active-playing' : ''}`}
+                          className={`review-event-card ${isSameKill(activeKill, k) ? 'active-playing' : ''}`}
                           onClick={() =>
                             seekTo(
                               k.timestamp_sec ?? parseTimeToSeconds(k.time),
@@ -1433,6 +1625,20 @@ export function InteractiveVodReviewModal({
                                 alignItems: 'center',
                               }}
                             >
+                              {k.weapon && (
+                                <span className="kill-tag-weapon">
+                                  {k.weapon}
+                                </span>
+                              )}
+                              {Array.isArray(k.assistants) &&
+                                k.assistants.length > 0 && (
+                                  <span
+                                    className="kill-tag-assist"
+                                    title={`Assistências: ${k.assistants.join(', ')}`}
+                                  >
+                                    +{k.assistants.length} ast
+                                  </span>
+                                )}
                               {hasGeneric && (
                                 <span
                                   className="kill-tag-generic"
@@ -1512,7 +1718,7 @@ export function InteractiveVodReviewModal({
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (editingKill === k) setEditingKill(null);
-                                    if (activeKill === k) setActiveKill(null);
+                                    if (isSameKill(activeKill, k)) setActiveKill(null);
                                     onDeleteKill(vod.id, k);
                                   }}
                                 >
@@ -1522,8 +1728,8 @@ export function InteractiveVodReviewModal({
                               <Play
                                 size={13}
                                 style={{
-                                  color: activeKill === k ? '#38bdf8' : '#65aaff',
-                                  opacity: activeKill === k ? 1 : 0.8,
+                                  color: isSameKill(activeKill, k) ? '#38bdf8' : '#65aaff',
+                                  opacity: isSameKill(activeKill, k) ? 1 : 0.8,
                                 }}
                               />
                             </div>
@@ -1774,8 +1980,24 @@ export function InteractiveVodReviewModal({
                               <span className="agent-tag">R{note.round}</span>
                             )}
                             <span className="review-note-tag">{note.tag}</span>
+                            {note.boardSnapshot && (
+                              <span className="review-note-tag">Board</span>
+                            )}
                           </div>
                           <div className="review-note-actions">
+                            {note.boardSnapshot && hasApiEnrichedData && (
+                              <button
+                                type="button"
+                                className="review-note-board-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenBoardFromNote(note);
+                                }}
+                                title="Carregar rascunho no Board Tático"
+                              >
+                                Abrir no Board
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="icon-button"
@@ -1808,6 +2030,34 @@ export function InteractiveVodReviewModal({
                   )}
                 </div>
               </div>
+            ) : activeTab === 'tactical2d' &&
+              videoUrl &&
+              hasApiEnrichedData ? (
+              <MatchTactical2DPanel
+                vod={vod}
+                analysis={analysis}
+                rounds={rounds}
+                selectedRound={selectedRound}
+                activeKill={activeKill}
+                onSelectKill={(kill) =>
+                  seekTo(
+                    kill.timestamp_sec ?? parseTimeToSeconds(kill.time),
+                    kill
+                  )
+                }
+                onSelectRound={(rNum) => {
+                  setSelectedRound(rNum);
+                  const rObj = rounds.find((r) => r.round_number === rNum);
+                  if (rObj?.start_time) {
+                    seekTo(parseTimeToSeconds(rObj.start_time));
+                  }
+                }}
+                hasVideo={true}
+                agents={agents}
+                onSaveBoardNote={onUpdateReviewNotes ? handleSaveBoardNote : null}
+                onSaveBoardTactic={onSaveTactic}
+                boardLoadRequest={boardLoadRequest}
+              />
             ) : (
               <div className="review-scoreboard-wrap">
                 <div className="scoreboard-filter-bar">
@@ -1902,6 +2152,15 @@ export function InteractiveVodReviewModal({
                         <th className="col-center">HS %</th>
                         <th className="col-center">1st KILL</th>
                         <th className="col-center">1st DEATH</th>
+                        {hasApiMetrics && (
+                          <>
+                            <th className="col-center">ACS</th>
+                            <th className="col-center">ADR</th>
+                            <th className="col-center">HS% TIROS</th>
+                            <th className="col-center">ECON. MÉDIA</th>
+                            <th className="col-center">HABS (C/Q/E/X)</th>
+                          </>
+                        )}
                         {hasTacticalStats && (
                           <>
                             <th className="col-center">KAST %</th>
@@ -1915,7 +2174,11 @@ export function InteractiveVodReviewModal({
                       {filteredPlayers.length === 0 ? (
                         <tr>
                           <td
-                            colSpan={hasTacticalStats ? 13 : 10}
+                            colSpan={
+                              10 +
+                              (hasTacticalStats ? 3 : 0) +
+                              (hasApiMetrics ? 5 : 0)
+                            }
                             style={{
                               textAlign: 'center',
                               padding: '30px',
@@ -1926,8 +2189,21 @@ export function InteractiveVodReviewModal({
                           </td>
                         </tr>
                       ) : (
-                        filteredPlayers.map((s, idx) => (
-                          <tr key={s.name}>
+                        filteredPlayers.map((s, idx) => {
+                          const isEnemyGroupStart =
+                            scoreboardTeamFilter === 'all' &&
+                            s.team === 'enemy' &&
+                            idx > 0 &&
+                            filteredPlayers[idx - 1]?.team === 'friendly';
+                          return (
+                          <tr
+                            key={s.name}
+                            className={
+                              isEnemyGroupStart
+                                ? 'scoreboard-enemy-start'
+                                : undefined
+                            }
+                          >
                             <td>
                               <strong>{s.name}</strong>
                               {s.scoreboard_verified && (
@@ -1946,11 +2222,12 @@ export function InteractiveVodReviewModal({
                                   Placar
                                 </span>
                               )}
-                              {idx === 0 && scoreboardTeamFilter === 'all' && (
-                                <span className="mvp-badge">
-                                  <Trophy size={10} /> MVP
-                                </span>
-                              )}
+                              {mvpPlayerName === s.name &&
+                                scoreboardTeamFilter === 'all' && (
+                                  <span className="mvp-badge">
+                                    <Trophy size={10} /> MVP
+                                  </span>
+                                )}
                             </td>
                             <td>
                               <span className="agent-tag">
@@ -1999,6 +2276,36 @@ export function InteractiveVodReviewModal({
                             >
                               {s.first_deaths}
                             </td>
+                            {hasApiMetrics && (
+                              <>
+                                <td
+                                  className="col-center"
+                                  style={{ color: '#f8fafc', fontWeight: 700 }}
+                                >
+                                  {s.acs != null
+                                    ? Math.round(Number(s.acs))
+                                    : '—'}
+                                </td>
+                                <td className="col-center">
+                                  {s.adr != null ? Number(s.adr).toFixed(1) : '—'}
+                                </td>
+                                <td className="col-center">
+                                  {s.shot_hs_pct != null
+                                    ? `${s.shot_hs_pct}%`
+                                    : '—'}
+                                </td>
+                                <td className="col-center">
+                                  {s.avg_loadout_value != null
+                                    ? `${Number(s.avg_loadout_value).toLocaleString('pt-BR')} cr`
+                                    : '—'}
+                                </td>
+                                <td className="col-center">
+                                  {s.ability_casts
+                                    ? `${s.ability_casts.grenade ?? 0}/${s.ability_casts.ability1 ?? 0}/${s.ability_casts.ability2 ?? 0}/${s.ability_casts.ultimate ?? 0}`
+                                    : '—'}
+                                </td>
+                              </>
+                            )}
                             {hasTacticalStats && (
                               <>
                                 <td
@@ -2022,7 +2329,8 @@ export function InteractiveVodReviewModal({
                               </>
                             )}
                           </tr>
-                        ))
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

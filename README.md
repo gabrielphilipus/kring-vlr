@@ -5,7 +5,7 @@
 ### Painel Inteligente de Scrims, Análise de VODs por Visão Computacional e Caderno Tático para Valorant
 
 [![Platform](https://img.shields.io/badge/Plataforma-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white)](https://github.com/gabrielphilipus/kring-vlr)
-[![Release](https://img.shields.io/badge/Release-v1.2.2-brightgreen.svg)](https://github.com/gabrielphilipus/kring-vlr/releases)
+[![Release](https://img.shields.io/badge/Release-v1.3.0-brightgreen.svg)](https://github.com/gabrielphilipus/kring-vlr/releases)
 [![Electron](https://img.shields.io/badge/Electron-39-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -13,8 +13,8 @@
 [![Privacy](https://img.shields.io/badge/Dados-100%25%20Offline%20%26%20Local-blueviolet.svg)](#privacidade-e-seguranca-total)
 
 <p align="center">
-  <b>Kring VLR</b> é um ecossistema desktop completo desenvolvido para times amadores, semiprofissionais, analistas e criadores de conteúdo de Valorant.
-  Ele automatiza a extração de dados de vídeos gravados (VODs) via <b>Visão Computacional e OCR</b>, sincroniza abates e rounds em um player interativo, gera relatórios instantâneos para o Discord e permite o compartilhamento fácil de partidas entre companheiros de equipe.
+  <b>Kring VLR</b> é um ecossistema desktop híbrido desenvolvido para times amadores, semiprofissionais, analistas e criadores de conteúdo de Valorant.
+  Ele combina coleta oficial via <b>API Local do Riot Client</b> (<code>analyzer.exe --riot-api</code>) e extração de vídeos gravados (VODs) via <b>Visão Computacional e OCR</b>, sincroniza abates, economia, dano e minimapa 2D calibrado em uma review interativa com <b>Board Tático</b>, gera relatórios enriquecidos para o Discord e facilita o compartilhamento de partidas entre companheiros de equipe.
 </p>
 
 [Baixar Instalador Windows (.exe)](#instalacao-rapida-para-jogadores-e-coaches) • [Principais Funcionalidades](#principais-funcionalidades) • [Como Compartilhar com o Time](#compartilhamento-de-scrims-em-equipe) • [Como Rodar do Código-Fonte](#execucao-para-desenvolvedores)
@@ -25,25 +25,25 @@
 
 ## Principais Funcionalidades
 
-### 1. Motor de Visão Computacional (AI / OCR)
-* **Reconciliação Oficial pelo Scoreboard (100% de Precisão):** Algoritmo de amostragem multi-frame e votação estrita por moda com validação algébrica de integridade ($K \le D$, $\sum \text{First Bloods} \in \{R, R-1\}$). Garante que abates, mortes, assistências, first bloods, plants e defuses batam exatamente com o placar oficial do jogo.
-* **Killfeed Inteligente por Slots:** Rastreamento frame a frame de todas as linhas de abate com identificação por slot físico, rejeição de releituras, deduplicação temporal adaptativa de 5,5s e detecção de headshots ancorada no ícone da arma e fronteiras de cores das placas.
-* **Detecção Automática de Rodadas:** Delimitação de início e fim de cada round ancorada na *Buy Phase* do HUD com trava temporal mínima ($\ge 35\text{ s}$), eliminando transições fantasmas e rounds espúrios.
-* **Ressurreições Suportadas:** Detecção de eventos de ressurreição (Sage/Clove) com expansão dinâmica da capacidade de mortes do time no round.
+### 1. Arquitetura Híbrida de Coleta (API Local Riot + Vídeo OCR)
+* **Modo API Local do Riot Client (`analyzer.exe --riot-api`, principal para scrims concluídas):** Lê o `lockfile` localmente em memória e consulta os endpoints internos da Riot (`match-history` custom e `match-details`) para extrair PUUID, Nick#TAG exatos, K/D/A, ACS, ADR, HS% de tiros, dano granular, economia por round, casts de habilidades (C/Q/E/X) e coordenadas 2D de kills, `Plant` e `Defuse`.
+  * **Suporte a Coach / Observer:** Identificação automática de equipe pelo Elenco Aliado Fixo e botão para inverter o lado aliado antes da importação.
+  * **Deduplicação e Vínculo Híbrido:** Evita duplicatas por `riotMatchId` (inclusive na importação de `.json`) e permite vincular um arquivo de vídeo local (`.mp4`/`.mkv`) após importar os dados oficiais.
+* **Modo Análise de Vídeo (OpenCV / RapidOCR):** Mantido integralmente para treinos interrompidos (sem histórico oficial da Riot) e VODs externos (YouTube/Twitch), com reconciliação algébrica pelo Scoreboard ($K \le D$, $\sum \text{First Bloods} \in \{R, R-1\}$), killfeed por slot físico com tolerância a ressurreições e detecção de rounds ancorada na *Buy Phase*.
 
-### 2. Player Interativo de Review de Treino
-* Player de vídeo local integrado com busca assíncrona ultrafluida.
-* **Salto Instantâneo para Abates:** Clique em qualquer abate na linha do tempo para saltar o vídeo direto para a ação (com compensação configurável de `-3s` para rever a tomada de decisão antes do tiro).
-* Filtros por round, equipe (aliados/inimigos), abates de abertura e velocidade de reprodução customizada (0.5x a 2.0x).
-* Aba de Placar Oficial detalhado com K/D/A, taxas de headshot, abates de abertura, plantas e defuses de todos os 10 jogadores.
+### 2. Review Interativa, Minimapa 2D Calibrado & Board Tático
+* Player de vídeo local integrado com salto instantâneo para abates (`-3s` configurável), filtros por round/equipe/tipo, velocidade (0.5x a 2.0x) e **sincronização bidirecional** entre Timeline e Mapa 2D.
+* **Minimapa 2D Calibrado & Métricas de Round:** Projeção exata das coordenadas do jogo sobre o minimapa dos 13 mapas do catálogo (com fallback proporcional offline), cartão interativo de detalhes (hover/clique em abates, `P` e `D`), filtros rápidos e abas de **Economia** (loadout/delta) e **Dano & Habilidades**.
+* **Board Tático (estilo Paint):** Ferramentas **Mover**, **Seta**, **Círculo**, **Caneta livre**, tokens de agentes **ATK / DEF**, seletor de cores, `Desfazer`/`Limpar`, anexo direto nas **Anotações** (com botão **Abrir no Board**) e exportação para **Táticas**.
+* **Placar do Treino Completo:** Exibe todos os jogadores com K/D/A, KAST%, HS% de abates e tiros, ACS, ADR, economia média, trades, clutches e casts de habilidades.
 
 ### 3. Compartilhamento de Scrims em Equipe
 * **Exportação em Arquivo Único (`.json` / `kring-match-v1`):** O analista ou jogador grava e processa a partida uma única vez e clica em **Exportar Partida**.
 * **Importação Instantânea:** Qualquer jogador ou coach do time clica em **Importar Partida** e carrega todos os 24 rounds, estatísticas e timeline em 1 segundo, **sem precisar ter o vídeo baixado e sem reprocessar nada**.
 
 ### 4. Dashboard Analítico & Relatórios para Discord
-* Estatísticas completas: Winrate, K/D, ADR, taxas de abertura (*First Kills* vs *First Deaths*), desempenho por mapa, agente e lado (Atacante vs Defensor).
-* **Exportação p/ Discord em 1 Clique:** Formata automaticamente todo o resumo da scrim (placar, destaques, first bloods, elenco) pronto para colar no canal do time.
+* Estatísticas completas: Winrate, K/D, KAST%, ACS, ADR, HS% de tiros, taxas de abertura (*First Kills* vs *First Deaths*), eficiência de trades, clutches, desempenho por mapa, agente e lado (Atacante vs Defensor), com agregação híbrida por `puuid` e mesclagem automática de histórico legado de vídeo.
+* **Exportação p/ Discord em 1 Clique:** Formata automaticamente todo o resumo da scrim (placar, MVP, K/D/A, ACS/ADR, KAST%, métricas táticas e anotações) pronto para colar no canal do time.
 
 ### 5. Caderno Tático, Lineups e Treino Individual
 * **Lineups:** Catálogo de pixels e execuções com instruções, fotos e suporte a colagem direta da área de transferência (`Ctrl + V`).
@@ -57,7 +57,7 @@
 Você **NÃO** precisa ter Python, Node.js nem ferramentas de compilação instaladas.
 
 1. Acesse a aba de [**Releases no GitHub**](https://github.com/gabrielphilipus/kring-vlr/releases).
-2. Baixe o instalador oficial: `Kring-VLR-Setup-1.2.2.exe`.
+2. Baixe o instalador oficial: `Kring-VLR-Setup-1.3.0.exe`.
 3. Execute o instalador. Ele configurará o aplicativo com atalhos na Área de Trabalho e Menu Iniciar, com todos os recursos e motores de visão embutidos. As atualizações futuras são gerenciadas automaticamente pelo próprio programa.
 
 ---
@@ -104,19 +104,19 @@ Caso queira contribuir, auditar ou executar o projeto a partir do código-fonte:
    ```
 
 2. **Instale as dependências do Node:**
-   `powershell
+   ```powershell
    npm install
-   `
+   ```
 
 3. **Inicie o ambiente de desenvolvimento:**
-   `powershell
+   ```powershell
    npm run dev
-   `
+   ```
 
 4. **Compilar para produção (Vite):**
-   `powershell
+   ```powershell
    npm run build
-   `
+   ```
 
 ### Gerar os Executáveis de Produção (.exe)
 
@@ -138,18 +138,22 @@ Os arquivos finais serão gerados na pasta `release/`.
 ```
 kring-vlr/
 ├── src/                          # Interface Frontend (React 19 + Vite)
-│   ├── components/               # Modais, Lightbox, Componentes Compartilhados
-│   ├── domain/                   # Regras de Negócio Puras (Matches, Stats, Discord, Treinos)
-│   ├── hooks/                    # Hooks Reativos (useAppData, useKeyPress)
-│   ├── pages/                    # Catálogos de Mapas/Agentes, Treinos, VODs
-│   └── App.jsx                   # Dashboard Central e Player Interativo de Review
+│   ├── components/
+│   │   ├── common/               # Field, Modal, LightboxModal, MetricCard, etc.
+│   │   └── vod/                  # InteractiveVodReviewModal, MatchTactical2DPanel, RiotImportModal, tacticalBoardModel
+│   ├── constants/                # Calibrações de minimapas (mapCalibrations.js), navegação, táticas e treinos
+│   ├── domain/                   # Regras de Negócio Puras (Matches, Stats com PUUID, Discord, Catálogo, Treinos)
+│   ├── hooks/                    # Hooks Reativos (useAppData com auto-save/flush, useKeyPress)
+│   ├── pages/                    # StatsPage, TrainingPage, CatalogManager e VetoSimulator
+│   └── App.jsx                   # Biblioteca de VODs, Táticas, Lineups, Gameplans e Configurações
 ├── electron/                     # Camada Desktop (Electron 39)
-│   ├── main.cjs                  # Gerenciamento de Janelas, IPC e Processos do Analisador
+│   ├── main.cjs                  # IPC (Análise de Vídeo, API Local Riot, Auto-Updater e Storage Atômico)
 │   ├── preload.cjs               # ContextBridge Seguro (kringAPI)
 │   └── migrations/               # Migração Segura de Schema de Dados (v3 -> v4)
-└── analyzer/                     # Motor de Visão Computacional (Python 3.12 Standalone)
-    ├── analyzer.py               # Rastreamento de Killfeed, Scoreboard e Rounds
-    ├── interpret.py              # Reconhecimento Algébrico, Votação e Consistência
+└── analyzer/                     # Motor Standalone Híbrido (Python 3.12)
+    ├── analyzer.py               # CLI (--riot-api + Pipeline OpenCV/OCR com lazy imports)
+    ├── interpret.py              # Reconciliação Algébrica, KAST% e Consistência Tática
+    ├── riot_api/                 # Lockfile, Client Local stdlib HTTP, Mapeamentos e Normalizer Unificado
     ├── templates/                # Gabaritos de Ícones (Headshots / HUD)
     └── build_exe.py              # Compilador Standalone via PyInstaller
 ```

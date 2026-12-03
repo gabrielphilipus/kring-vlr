@@ -50,8 +50,23 @@ export function formatDiscordReport(vod = {}) {
   if (vod.title) text += `🎯 **Treino:** *${vod.title}*\n`;
   text += `\n`;
 
+  const hasFiniteStat = (val) =>
+    val !== null &&
+    val !== undefined &&
+    val !== '' &&
+    Number.isFinite(Number(val));
+
+  const hasApiStats = friendlyPlayers.some(
+    ([_, s]) => hasFiniteStat(s?.acs) || hasFiniteStat(s?.adr)
+  );
+
   if (topFragger) {
-    text += `🔥 **MVP Aliado:** **${topFragger[0]}** (${topFragger[1].agent || '—'}) — **${topFragger[1].kills}K** / **${topFragger[1].deaths}D** (KD: \`${topFragger[1].kd_ratio}x\`)\n`;
+    const tfStats = topFragger[1];
+    const acsPart =
+      hasApiStats && hasFiniteStat(tfStats.acs)
+        ? ` | ACS: \`${Math.round(Number(tfStats.acs))}\``
+        : '';
+    text += `🔥 **MVP Aliado:** **${topFragger[0]}** (${tfStats.agent || '—'}) — **${tfStats.kills}K** / **${tfStats.deaths}D**${acsPart} (KD: \`${tfStats.kd_ratio}x\`)\n`;
   }
   if (totalFk > 0 || totalHs > 0) {
     text += `⚡ **First Kills Aliados:** \`${totalFk}\` | 🎯 **Headshots:** \`${totalHs} HS\`\n`;
@@ -64,7 +79,26 @@ export function formatDiscordReport(vod = {}) {
 
   if (friendlyPlayers.length > 0) {
     text += `👥 **Estatísticas do Time (Aliados):**\n\`\`\`\n`;
-    if (hasPlayerTactical) {
+    if (hasApiStats) {
+      text += `JOGADOR            AGENTE      K/D/A      ACS   ADR   KAST%   HS%\n`;
+      text += `-------------------------------------------------------------------\n`;
+      friendlyPlayers.forEach(([name, s]) => {
+        const pTact = tactical?.player_tactical_stats?.[name] || {};
+        const kast = s.kast_pct ?? pTact.kast_pct ?? '—';
+        const kastStr =
+          typeof kast === 'number'
+            ? `${kast}%`.padEnd(7, ' ')
+            : `${kast}`.padEnd(7, ' ');
+        const pName = name.padEnd(18, ' ').slice(0, 18);
+        const pAgent = (s.agent || '—').padEnd(11, ' ').slice(0, 11);
+        const pKda = `${s.kills}/${s.deaths}/${s.assists ?? 0}`.padEnd(10, ' ');
+        const pAcs = String(Math.round(Number(s.acs) || 0)).padEnd(5, ' ');
+        const pAdr = String(Math.round(Number(s.adr) || 0)).padEnd(5, ' ');
+        const hsVal = s.shot_hs_pct ?? s.headshot_rate ?? 0;
+        const pHs = `${hsVal}%`;
+        text += `${pName} ${pAgent} ${pKda} ${pAcs} ${pAdr} ${kastStr} ${pHs}\n`;
+      });
+    } else if (hasPlayerTactical) {
       text += `JOGADOR          AGENTE       K / D     KAST%   TRADES   CLUTCH  HS%\n`;
       text += `--------------------------------------------------------------------\n`;
       friendlyPlayers.forEach(([name, s]) => {
@@ -79,7 +113,7 @@ export function formatDiscordReport(vod = {}) {
         const pName = name.padEnd(16, ' ').slice(0, 16);
         const pAgent = (s.agent || '—').padEnd(12, ' ').slice(0, 12);
         const pKd = `${s.kills}/${s.deaths}`.padEnd(9, ' ');
-        const pHs = `${s.headshot_rate}%`;
+        const pHs = `${s.headshot_rate ?? 0}%`;
         text += `${pName} ${pAgent} ${pKd} ${kastStr} ${tradesStr} ${clStr} ${pHs}\n`;
       });
     } else {
@@ -90,7 +124,7 @@ export function formatDiscordReport(vod = {}) {
         const pAgent = (s.agent || '—').padEnd(12, ' ').slice(0, 12);
         const pKd = `${s.kills}/${s.deaths}`.padEnd(9, ' ');
         const pRatio = `${s.kd_ratio}x`.padEnd(8, ' ');
-        const pHs = `${s.headshot_rate}%`;
+        const pHs = `${s.headshot_rate ?? 0}%`;
         text += `${pName} ${pAgent} ${pKd} ${pRatio} ${pHs}\n`;
       });
     }

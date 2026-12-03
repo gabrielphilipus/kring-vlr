@@ -4389,13 +4389,17 @@ h3 {
   overflow-y: auto;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  max-width: 100%;
+  padding-bottom: 4px;
   background: rgba(10, 16, 30, 0.7);
   border: 1px solid var(--line);
   border-radius: 8px;
 }
 
 .review-scoreboard-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: 12px;
   white-space: nowrap;
@@ -4403,7 +4407,7 @@ h3 {
 
 .review-scoreboard-table th {
   text-align: left;
-  padding: 10px 14px;
+  padding: 9px 12px;
   color: var(--muted);
   border-bottom: 1px solid var(--line);
   font-size: 11px;
@@ -4421,9 +4425,18 @@ h3 {
 }
 
 .review-scoreboard-table td {
-  padding: 10px 14px;
+  padding: 9px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   color: #dbe5f5;
+}
+
+.review-scoreboard-table th:last-child,
+.review-scoreboard-table td:last-child {
+  padding-right: 18px;
+}
+
+.review-scoreboard-table tr.scoreboard-enemy-start td {
+  border-top: 2px solid rgba(251, 113, 133, 0.42);
 }
 
 .review-scoreboard-table tr:hover td {
@@ -4723,11 +4736,15 @@ h3 {
 }
 [data-theme='light'] .review-scoreboard-table th {
   color: #64748b;
+  background: #f1f5f9;
   border-color: rgba(100, 116, 139, 0.2);
 }
 [data-theme='light'] .review-scoreboard-table td {
   color: #334155;
   border-color: rgba(100, 116, 139, 0.1);
+}
+[data-theme='light'] .review-scoreboard-table tr.scoreboard-enemy-start td {
+  border-top-color: rgba(225, 29, 72, 0.35);
 }
 [data-theme='light'] .field select {
   color-scheme: light;
@@ -5750,4 +5767,1145 @@ h3 {
 [data-theme='light'] .review-kill-add-form {
   background: #f8fafc;
   border-color: rgba(37, 99, 235, 0.3);
+}
+
+/* ==========================================================================
+   Riot Local API Import Modal & Source Badges
+   ========================================================================== */
+.vod-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.vod-source-pill.api {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #34d399;
+}
+
+.vod-source-pill.video {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+}
+
+[data-theme='light'] .vod-source-pill.api {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(5, 150, 105, 0.35);
+  color: #047857;
+}
+
+[data-theme='light'] .vod-source-pill.video {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.35);
+  color: #0369a1;
+}
+
+.riot-import-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.riot-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+}
+
+.riot-status-loading,
+.riot-status-connected,
+.riot-status-disconnected {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.riot-status-connected {
+  color: #34d399;
+}
+
+.riot-status-disconnected {
+  color: #f59e0b;
+}
+
+.riot-shard-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+}
+
+.riot-import-guidance {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+.riot-guidance-icon {
+  color: #f59e0b;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.riot-guidance-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.riot-guidance-body p {
+  margin: 0;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.riot-guidance-note {
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.riot-guidance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.riot-matches-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 16px;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.riot-match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.riot-match-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.riot-match-card:hover {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.07);
+}
+
+.riot-match-card.already-imported {
+  opacity: 0.82;
+}
+
+.riot-match-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.riot-match-card-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.riot-score-pill {
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.riot-observer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  color: #c084fc;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.riot-duplicate-pill {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.riot-match-card-meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.riot-match-select-cta {
+  font-size: 12px;
+  font-weight: 600;
+  color: #38bdf8;
+  white-space: nowrap;
+}
+
+.riot-step2-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.riot-match-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.riot-match-preview-header > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.riot-match-preview-header > div:first-child span {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.riot-preview-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.riot-preview-score .friendly-score {
+  color: #34d399;
+}
+
+.riot-preview-score .enemy-score {
+  color: #f87171;
+}
+
+.riot-resolution-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #38bdf8;
+}
+
+.riot-teams-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.riot-team-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.riot-team-box.friendly {
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+.riot-team-box.enemy {
+  border-color: rgba(244, 63, 94, 0.32);
+}
+
+.riot-team-box-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.riot-team-box.friendly .riot-team-box-header {
+  color: #34d399;
+}
+
+.riot-team-box.enemy .riot-team-box-header {
+  color: #fb7185;
+}
+
+.riot-team-box ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.riot-team-box li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.riot-team-empty {
+  margin: 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.riot-duplicate-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  font-size: 12px;
+}
+
+.riot-duplicate-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: #f1f5f9;
+  cursor: pointer;
+}
+
+.riot-video-link-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(255, 255, 255, 0.15);
+}
+
+.riot-video-link-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.riot-error-alert {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+  font-size: 12px;
+}
+
+[data-theme='light'] .riot-status-bar,
+[data-theme='light'] .riot-match-preview-header,
+[data-theme='light'] .riot-team-box,
+[data-theme='light'] .riot-video-link-box {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+[data-theme='light'] .riot-match-card {
+  background: #ffffff;
+  border-color: #e2e8f0;
+}
+
+[data-theme='light'] .riot-guidance-body p,
+[data-theme='light'] .riot-match-card-meta,
+[data-theme='light'] .riot-video-link-hint {
+  color: #475569;
+}
+
+[data-theme='light'] .riot-duplicate-checkbox {
+  color: #0f172a;
+}
+
+/* ==========================================================================
+   Tactical 2D Map, Economy, Damage Panel & Review Badges
+   ========================================================================== */
+.review-source-pill-api {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}
+
+.kill-tag-weapon {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
+.kill-tag-assist {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #38bdf8;
+}
+
+.tactical-2d-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 360px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.tactical-2d-panel.is-compact {
+  min-height: 0;
+  padding: 10px;
+  gap: 8px;
+}
+
+.tactical-2d-panel.is-compact .tactical-econ-team-grid {
+  grid-template-columns: 1fr;
+}
+
+.tactical-2d-panel.is-compact .tactical-econ-round-grid {
+  grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+}
+
+.tactical-2d-panel.is-compact .tactical-2d-table th,
+.tactical-2d-panel.is-compact .tactical-2d-table td {
+  padding: 5px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.tactical-2d-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tactical-2d-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tactical-2d-map-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tactical-2d-map-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.tactical-2d-coord-note {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tactical-2d-canvas-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.tactical-2d-svg {
+  display: block;
+  width: min(100%, clamp(300px, calc(90vh - 360px), 560px));
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  height: auto;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.review-modal-card.maximized .tactical-2d-svg {
+  width: min(100%, clamp(340px, calc(97vh - 375px), 680px));
+}
+
+.tactical-2d-minimap-img {
+  pointer-events: none;
+  filter: brightness(0.92) contrast(1.08);
+}
+
+.tactical-2d-marker-layer {
+  filter: drop-shadow(0 1px 2px rgba(2, 6, 23, 0.85));
+}
+
+.tactical-2d-kill-marker:focus,
+.tactical-2d-objective-marker:focus {
+  outline: none;
+}
+
+.tactical-2d-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tactical-2d-round-select {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tactical-2d-filter-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tactical-2d-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.tactical-2d-filter-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tactical-2d-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tactical-2d-round-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.tactical-2d-brief-pill {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.tactical-2d-brief-pill.win {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+.tactical-2d-brief-pill.loss {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fda4af;
+}
+
+.tactical-board-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+.tactical-board-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tactical-board-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tactical-board-color-swatch {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid rgba(15, 23, 42, 0.85);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.tactical-board-color-swatch.active {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px #38bdf8;
+}
+
+.tactical-board-select {
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tactical-board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tactical-2d-svg.is-board-mode {
+  cursor: crosshair;
+  user-select: none;
+}
+
+.tactical-2d-svg.is-board-mode.tool-select {
+  cursor: default;
+}
+
+.tactical-board-stroke.is-selected,
+.tactical-board-shape.is-selected {
+  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.85));
+}
+
+.tactical-2d-filter-btn:hover {
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #f8fafc;
+}
+
+.tactical-2d-filter-btn.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #7dd3fc;
+}
+
+.tactical-2d-filter-empty {
+  width: 100%;
+  max-width: 560px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(148, 163, 184, 0.25);
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.tactical-2d-detail-card {
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.review-modal-card.maximized .tactical-2d-filter-empty,
+.review-modal-card.maximized .tactical-2d-detail-card {
+  max-width: 680px;
+}
+
+.tactical-2d-detail-card.is-empty {
+  border-color: rgba(148, 163, 184, 0.18);
+  background: rgba(255, 255, 255, 0.02);
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: center;
+}
+
+.tactical-2d-detail-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.tactical-2d-detail-round {
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.tactical-2d-detail-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #94a3b8;
+}
+
+.tactical-2d-detail-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.tactical-2d-detail-badge.kill-friendly {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.tactical-2d-detail-badge.kill-enemy {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.4);
+}
+
+.tactical-2d-detail-badge.plant {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.tactical-2d-detail-badge.defuse {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.tactical-2d-detail-badge.tag-fk {
+  background: rgba(251, 146, 60, 0.18);
+  color: #fdba74;
+}
+
+.tactical-2d-detail-badge.tag-hs {
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde047;
+}
+
+.tactical-2d-detail-badge.tag-trade {
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+}
+
+.tactical-2d-detail-badge.tag-site {
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.tactical-2d-detail-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.tactical-2d-detail-agent {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tactical-2d-detail-arrow {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.tactical-2d-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tactical-2d-panel.is-compact .tactical-2d-filter-btn,
+.tactical-2d-panel.is-compact .tactical-2d-round-select,
+.tactical-2d-panel.is-compact .tactical-board-select {
+  padding: 3px 6px;
+  font-size: 10px;
+}
+
+.review-note-board-btn {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-note-board-btn:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.tactical-2d-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tactical-2d-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+}
+
+.legend-dot.friendly {
+  background: #34d399;
+}
+
+.legend-dot.enemy {
+  background: #fb7185;
+}
+
+.legend-dot.hs {
+  border: 2px solid #facc15;
+}
+
+.legend-dot.plant {
+  background: #f59e0b;
+}
+
+.legend-dot.defuse {
+  background: #38bdf8;
+}
+
+.tactical-2d-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 16px;
+  color: #94a3b8;
+  text-align: center;
+  font-size: 13px;
+}
+
+.tactical-econ-team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.tactical-econ-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tactical-econ-card.friendly {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.tactical-econ-card.enemy {
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+.tactical-econ-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #94a3b8;
+}
+
+.tactical-econ-overview-bar,
+.tactical-econ-delta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.tactical-econ-delta-bar.advantage {
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+}
+
+.tactical-econ-delta-bar.disadvantage {
+  border-color: rgba(244, 63, 94, 0.4);
+  color: #fda4af;
+}
+
+.tactical-econ-chip-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.tactical-econ-tip {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.tactical-econ-round-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+  gap: 8px;
+}
+
+.tactical-econ-round-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: inherit;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.tactical-econ-round-chip.won {
+  border-color: rgba(16, 185, 129, 0.38);
+}
+
+.tactical-econ-round-chip.lost {
+  border-color: rgba(244, 63, 94, 0.38);
+}
+
+.tactical-round-damage-box {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+}
+
+.tactical-round-damage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.tactical-round-damage-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  word-break: break-word;
+}
+
+.tactical-dmg-values {
+  color: #94a3b8;
+}
+
+.tactical-2d-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.tactical-2d-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.tactical-2d-table th,
+.tactical-2d-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  text-align: left;
+}
+
+.tactical-2d-table th {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+
+[data-theme='light'] .tactical-2d-panel,
+[data-theme='light'] .tactical-econ-card,
+[data-theme='light'] .tactical-econ-round-chip,
+[data-theme='light'] .tactical-round-damage-box,
+[data-theme='light'] .tactical-2d-detail-card,
+[data-theme='light'] .tactical-board-toolbar,
+[data-theme='light'] .tactical-econ-overview-bar,
+[data-theme='light'] .tactical-econ-delta-bar {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #0f172a;
+}
+
+[data-theme='light'] .tactical-2d-round-select,
+[data-theme='light'] .tactical-board-select,
+[data-theme='light'] .tactical-2d-filter-btn,
+[data-theme='light'] .tactical-2d-brief-pill {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+[data-theme='light'] .review-note-board-btn {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.35);
+  color: #0369a1;
+}
+
+[data-theme='light'] .tactical-2d-filter-btn.active {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.45);
+  color: #0369a1;
+}
+
+[data-theme='light'] .tactical-2d-detail-round {
+  color: #0f172a;
+}
+
+[data-theme='light'] .kill-tag-weapon {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+[data-theme='light'] .kill-tag-assist {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.3);
+  color: #0369a1;
 }
